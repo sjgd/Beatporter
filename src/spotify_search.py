@@ -801,8 +801,8 @@ def add_new_tracks_to_playlist_genre(
     if daily_mode and daily_top_n_track_ids:
         logger.warning(
             f"[+] Adding new tracks to the playlist "
-            f"{len(daily_top_n_track_ids)}: "
-            f'"{daily_top_n_playlist_name}"'
+            f'"{daily_top_n_playlist_name}: "'
+            f"{len(daily_top_n_track_ids)}"
         )
         add_tracks_to_playlist(playlists[1]["id"], daily_top_n_track_ids)
         update_playlist_description_with_date(playlists[1])

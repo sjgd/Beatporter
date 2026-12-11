@@ -443,8 +443,9 @@ def add_new_tracks_to_playlist(genre: str, tracks_dict: list) -> None:
         if track_id and track_count < daily_n_track:
             daily_top_n_track_ids.append(track_id)
     logger.info(
-        f"[+] Adding {len(persistent_top_100_track_ids)} "
-        f'new tracks to the playlist: "{persistent_top_100_playlist_name}"'
+        "[+] Adding new tracks to the playlist "
+        f' "{persistent_top_100_playlist_name}": '
+        f"{len(persistent_top_100_track_ids)}"
     )
     add_tracks_to_playlist(playlists[0]["id"], persistent_top_100_track_ids)
     if daily_mode:
@@ -527,8 +528,9 @@ def add_new_tracks_to_playlist_chart_label(
 
                 if track_count >= 99:
                     logger.warning(
-                        f"[+] Adding {len(persistent_track_ids)} new tracks to"
-                        f' "{persistent_playlist_name}"'
+                        f"[+] Adding new tracks to "
+                        f' "{persistent_playlist_name}": '
+                        f"{len(persistent_track_ids)}"
                     )
                     add_tracks_to_playlist(playlist["id"], persistent_track_ids)
                     df_new_tracks = pd.DataFrame(new_history_tracks)
@@ -544,8 +546,9 @@ def add_new_tracks_to_playlist_chart_label(
 
     if len(persistent_track_ids) > 0:
         logger.warning(
-            f"[+] Adding {len(persistent_track_ids)} new tracks to"
-            f' "{persistent_playlist_name}"'
+            f"[+] Adding new tracks to"
+            f' "{persistent_playlist_name}": '
+            f"{len(persistent_track_ids)}"
         )
         add_tracks_to_playlist(playlist["id"], persistent_track_ids)
         update_playlist_description_with_date(playlist)
@@ -782,8 +785,9 @@ def add_new_tracks_to_playlist_genre(
 
     if persistent_track_ids:
         logger.warning(
-            f"[+] Adding {len(persistent_track_ids)} new tracks to the"
-            f' playlist: "{persistent_top_100_playlist_name}"'
+            f"[+] Adding new tracks to the"
+            f' playlist"{persistent_top_100_playlist_name}": '
+            f"{len(persistent_track_ids)}"
         )
         add_tracks_to_playlist(playlists[0]["id"], persistent_track_ids)
         update_playlist_description_with_date(playlists[0])
@@ -796,7 +800,8 @@ def add_new_tracks_to_playlist_genre(
 
     if daily_mode and daily_top_n_track_ids:
         logger.warning(
-            f"[+] Adding {len(daily_top_n_track_ids)} new tracks to the playlist:"
+            f"[+] Adding new tracks to the playlist "
+            f"{len(daily_top_n_track_ids)}: "
             f' "{daily_top_n_playlist_name}"'
         )
         add_tracks_to_playlist(playlists[1]["id"], daily_top_n_track_ids)

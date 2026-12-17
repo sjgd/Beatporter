@@ -8,12 +8,13 @@ import re
 import subprocess
 import sys
 from contextlib import suppress
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from functools import lru_cache
-from time import sleep
+from time import monotonic, sleep
 from typing import Any
 
 from bs4 import BeautifulSoup
+from curl_cffi import requests as cffi_requests
 from pandas import to_datetime
 from selenium.common.exceptions import NoSuchWindowException, WebDriverException
 from selenium.webdriver.common.by import By
@@ -21,9 +22,9 @@ from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.support.ui import WebDriverWait
 
 from src.config import genres, overwrite_label, silent_search
+from src.history import HistoryStore
 from src.models import BeatportTrack
-from src.spotify_utils import find_playlist_chart_label, update_hist_pl_tracks
-from src.utils import load_hist_file
+from src.spotify_utils import get_playlist_id
 
 # Reduce noise from third-party libraries - move to the very top
 logging.getLogger("undetected_chromedriver").setLevel(logging.ERROR)
@@ -34,7 +35,34 @@ logging.getLogger("urllib3").setLevel(logging.ERROR)
 
 logger = logging.getLogger("beatport")
 
-SLEEP_LOAD_PAGE = 20
+BEATPORT_URL = "https://www.beatport.com"
+HTTP_IMPERSONATE = "chrome"
+HTTP_TIMEOUT = 30
+HTTP_RETRIES = 1
+HTTP_RETRY_BACKOFF = 2.0
+HTTP_MIN_INTERVAL = 0.7
+HTTP_MAX_CONSECUTIVE_FAILURES = 3
+# Charts listing is capped at 100 per page; ~450 charts are published per week.
+CHARTS_PER_PAGE = 100
+CHARTS_MAX_PAGES = 12
+
+_NEXT_DATA_RE = re.compile(
+    r'<script[^>]*id="__NEXT_DATA__"[^>]*>(.*?)</script>', re.DOTALL
+)
+WEEKEND_PICKS_RE = re.compile(r"^weekend-picks-(\d{4})-week-(\d{1,2})$")
+
+# Run-wide state of the HTTP fetch layer (one scraper thread uses it).
+_http_state: dict[str, Any] = {
+    "session": None,
+    "last_request": 0.0,
+    "failures": 0,
+    "disabled": False,
+    "methods_logged": set(),
+}
+
+
+class BeatportFetchError(Exception):
+    """Raised when a Beatport page cannot be fetched or parsed over HTTP."""
 
 
 def _accept_cookies(driver: Any) -> None:
@@ -70,6 +98,7 @@ class BeatportBrowser:
     """Manages a persistent browser instance for Beatport scraping."""
 
     _driver: Any = None
+    _cookies_accepted: bool = False
 
     @classmethod
     def get_driver(cls) -> Any:
@@ -93,8 +122,16 @@ class BeatportBrowser:
                 with suppress(Exception):
                     cls._driver.quit()
             cls._driver = _get_driver()
+            cls._cookies_accepted = False
 
         return cls._driver
+
+    @classmethod
+    def accept_cookies_once(cls, driver: Any) -> None:
+        """Accept the cookie banner once per driver, as each try waits up to 5 s."""
+        if not cls._cookies_accepted:
+            _accept_cookies(driver)
+            cls._cookies_accepted = True
 
     @classmethod
     def quit(cls) -> None:
@@ -103,6 +140,7 @@ class BeatportBrowser:
             with suppress(Exception):
                 cls._driver.quit()
             cls._driver = None
+            cls._cookies_accepted = False
 
 
 def _get_chrome_major_version() -> int | None:
@@ -245,74 +283,154 @@ def _wait_for_dehydrated_state(driver: Any, url: str) -> str:
         sleep(1)
 
     if not page_source or "dehydratedState" not in page_source:
-        try:
+        with suppress(Exception):
             logger.warning(f"Failed to find dehydratedState. Page title: {driver.title}")
-        except Exception:
-            pass
         raise ValueError(f"Failed to find dehydratedState in {url}")
     return page_source
 
 
-@lru_cache(maxsize=16)
-def get_beatport_page_script_queries(url: str) -> dict:
-    """Extract script queries results from the Beatport URL using undetected-chromedriver.
+def _short_error(e: Exception) -> str:
+    """Return the first line of an exception message, or its type name."""
+    return str(e).split("\n")[0] if str(e) else type(e).__name__
+
+
+def extract_next_data_queries(html: str) -> list[dict[str, Any]]:
+    """Extract the dehydrated React Query list from a Beatport page HTML.
 
     Args:
-        url: URL to query.
+        html: Page HTML, from an HTTP response or a browser page source.
 
     Returns:
-        JSON of the script queries.
+        The ``props.pageProps.dehydratedState.queries`` list.
+
+    Raises:
+        BeatportFetchError: If the script is missing or has no dehydrated queries.
 
     """
+    match = _NEXT_DATA_RE.search(html)
+    if match:
+        script_text = match.group(1)
+    else:
+        # Fallback for page sources whose JSON script lost the __NEXT_DATA__ id.
+        soup = BeautifulSoup(html, features="html.parser")
+        scripts = [
+            s.text
+            for s in soup.find_all("script", type="application/json")
+            if "dehydratedState" in s.text
+        ]
+        if not scripts:
+            raise BeatportFetchError("No __NEXT_DATA__ script with dehydratedState")
+        script_text = scripts[0]
+
+    try:
+        data = json.loads(script_text)
+        queries = data["props"]["pageProps"]["dehydratedState"]["queries"]
+    except (ValueError, KeyError, TypeError) as e:
+        raise BeatportFetchError(f"Invalid __NEXT_DATA__: {_short_error(e)}") from e
+    if not isinstance(queries, list):
+        raise BeatportFetchError("dehydratedState.queries is not a list")
+    return queries
+
+
+def _get_http_session() -> Any:
+    """Return the shared curl_cffi session, impersonating Chrome's TLS fingerprint."""
+    if _http_state["session"] is None:
+        _http_state["session"] = cffi_requests.Session(impersonate=HTTP_IMPERSONATE)
+    return _http_state["session"]
+
+
+def _polite_wait() -> None:
+    """Space HTTP requests by at least HTTP_MIN_INTERVAL seconds."""
+    elapsed = monotonic() - _http_state["last_request"]
+    if elapsed < HTTP_MIN_INTERVAL:
+        sleep(HTTP_MIN_INTERVAL - elapsed)
+    _http_state["last_request"] = monotonic()
+
+
+def _fetch_html_http(url: str) -> str:
+    """Fetch a Beatport page over HTTP, with one retry.
+
+    Raises:
+        BeatportFetchError: On network error, non-200 status or Cloudflare challenge.
+
+    """
+    session = _get_http_session()
+    last_error = BeatportFetchError(f"HTTP fetch not attempted for {url}")
+    for attempt in range(HTTP_RETRIES + 1):
+        if attempt:
+            sleep(HTTP_RETRY_BACKOFF)
+        _polite_wait()
+        try:
+            response = session.get(url, timeout=HTTP_TIMEOUT)
+        except Exception as e:
+            last_error = BeatportFetchError(f"HTTP error: {_short_error(e)}")
+            continue
+        if response.headers.get("cf-mitigated") == "challenge":
+            last_error = BeatportFetchError(
+                f"Cloudflare challenge ({response.status_code})"
+            )
+        elif response.status_code != 200:
+            last_error = BeatportFetchError(f"HTTP {response.status_code}")
+        else:
+            return response.text
+    raise last_error
+
+
+def _fetch_queries_http(url: str) -> list[dict[str, Any]]:
+    """Fetch a page over HTTP and return its dehydrated queries.
+
+    Raises:
+        BeatportFetchError: If HTTP is disabled for this run, or the fetch or parse fails.
+
+    """
+    if _http_state["disabled"]:
+        raise BeatportFetchError("HTTP fetch disabled after repeated failures")
+    try:
+        queries = extract_next_data_queries(_fetch_html_http(url))
+    except BeatportFetchError:
+        _http_state["failures"] += 1
+        if _http_state["failures"] >= HTTP_MAX_CONSECUTIVE_FAILURES:
+            _http_state["disabled"] = True
+            logger.warning(
+                f"HTTP fetch failed {_http_state['failures']} times in a row, "
+                "using the browser for the rest of the run"
+            )
+        raise
+    _http_state["failures"] = 0
+    return queries
+
+
+def _log_fetch_method(method: str) -> None:
+    """Log at INFO the first time a fetch method succeeds in this run."""
+    if method not in _http_state["methods_logged"]:
+        _http_state["methods_logged"].add(method)
+        logger.info(f"Beatport pages fetched via {method}")
+
+
+def _get_queries_selenium(url: str) -> list[dict[str, Any]]:
+    """Fetch the dehydrated queries of a page with undetected-chromedriver."""
     max_load_retries = 3
-    last_error = None
+    last_error: Exception | None = None
 
     for attempt in range(max_load_retries):
         try:
-            logger.debug(
-                f"Scraping attempt {attempt + 1}/{max_load_retries} for {url}..."
-            )
+            logger.debug(f"Browser attempt {attempt + 1}/{max_load_retries} for {url}")
             driver = BeatportBrowser.get_driver()
-            logger.debug(f"Using persistent driver for {url}. Getting URL...")
             driver.get(url)
-            logger.debug(f"URL loaded for {url}. Sleeping {SLEEP_LOAD_PAGE}s...")
-            sleep(SLEEP_LOAD_PAGE)  # Wait for page to load
-            _accept_cookies(driver)
-
-            logger.debug(f"Waiting for dehydratedState on {url}...")
             page_source = _wait_for_dehydrated_state(driver, url)
-            logger.debug(f"dehydratedState found on {url}.")
-
-            soup = BeautifulSoup(page_source, features="html.parser")
-            all_scripts = soup.find_all("script", type="application/json")
-            script = None
-            for s in all_scripts:
-                if "dehydratedState" in s.text:
-                    script = s
-                    break
-
-            if script is None:
-                raise ValueError(f"Could not find script with dehydratedState in {url}")
-
-            results_data = json.loads(script.text)
-            results_data_queries = results_data["props"]["pageProps"]["dehydratedState"][
-                "queries"
-            ]
-
-            return results_data_queries
+            BeatportBrowser.accept_cookies_once(driver)
+            return extract_next_data_queries(page_source)
 
         except Exception as e:
             last_error = e
-            err_msg = str(e).split("\n")[0] if str(e) else type(e).__name__
             logger.warning(
-                f"Attempt {attempt + 1}/{max_load_retries} failed for {url}: {err_msg}"
+                f"Attempt {attempt + 1}/{max_load_retries} failed for {url}: "
+                f"{_short_error(e)}"
             )
             # If window is lost, force a driver reset for the next attempt
             if "no such window" in str(e).lower() or "session" in str(e).lower():
                 logger.info("Resetting driver due to lost window...")
                 BeatportBrowser.quit()
-
-            # Extra sleep on failure
             sleep(5)
 
     raise last_error or ValueError(
@@ -320,17 +438,42 @@ def get_beatport_page_script_queries(url: str) -> dict:
     )
 
 
+@lru_cache(maxsize=16)
+def get_beatport_page_script_queries(url: str) -> list[dict[str, Any]]:
+    """Return the dehydrated script queries of a Beatport page.
+
+    Tries a plain HTTP fetch first and falls back to a browser, started lazily, when
+    Cloudflare blocks it or the page cannot be parsed.
+
+    Args:
+        url: URL to query.
+
+    Returns:
+        List of the page's dehydrated queries.
+
+    """
+    if not _http_state["disabled"]:
+        try:
+            queries = _fetch_queries_http(url)
+        except BeatportFetchError as e:
+            logger.warning(f"HTTP fetch failed for {url} ({e}), falling back to browser")
+        else:
+            _log_fetch_method("HTTP (curl_cffi)")
+            return queries
+
+    queries = _get_queries_selenium(url)
+    _log_fetch_method("browser (undetected-chromedriver)")
+    return queries
+
+
 def _wait_for_charts(driver: Any, max_wait: int) -> None:
-    """Wait for chart links or dehydratedState to appear."""
+    """Wait for chart links, which the page loads client-side after the HTML."""
     for _ in range(max_wait):
         try:
             if not driver.window_handles:
                 raise ValueError("Browser window closed unexpectedly")
 
-            if (
-                driver.find_elements(By.CSS_SELECTOR, 'a[href*="/chart/"]')
-                or "dehydratedState" in driver.page_source
-            ):
+            if driver.find_elements(By.CSS_SELECTOR, 'a[href*="/chart/"]'):
                 break
         except (NoSuchWindowException, WebDriverException) as e:
             err_msg = str(e).split("\n")[0] if str(e) else type(e).__name__
@@ -357,51 +500,110 @@ def _extract_links(driver: Any) -> list:
         return []
 
 
-def scrape_beatport_charts(
-    url: str, max_wait: int = 20, chart_bp_url_code: str = ""
+def _chart_url_matches(chart_url: str, chart_bp_url_code: str) -> bool:
+    """Check a chart URL against a slug code, so "week-5" does not match "week-50"."""
+    if not chart_bp_url_code:
+        return True
+    return f"/{chart_bp_url_code.strip('/')}/" in f"{chart_url.rstrip('/')}/"
+
+
+def extract_chart_urls(
+    queries: list[dict[str, Any]], chart_bp_url_code: str = ""
 ) -> list[str]:
-    """Scrape Beatport artist page for chart links using undetected-chromedriver.
+    """Build chart URLs from the chart lists found in dehydrated queries.
 
     Args:
-        url (str): The Beatport artist page URL to scrape for charts.
-        max_wait (int, optional): Maximum number of seconds to wait for
-        the page to load.
-        chart_bp_url_code (str, optional): If provided, only chart links
-        containing this code will be returned.
+        queries: Dehydrated queries of a Beatport page.
+        chart_bp_url_code: If provided, keep only charts whose slug path matches it.
 
     Returns:
-        list[str]: A list of chart URLs (as strings) found on the artist
-        page.
+        Unique chart URLs, newest (highest id) first.
 
     """
+    charts: dict[int, str] = {}
+    for query in queries:
+        query_key = query.get("queryKey") if isinstance(query, dict) else None
+        if not (query_key and str(query_key[0]).startswith("charts")):
+            continue
+        data = (query.get("state") or {}).get("data")
+        results = data.get("results") if isinstance(data, dict) else None
+        for chart in results or []:
+            if not (isinstance(chart, dict) and chart.get("slug") and chart.get("id")):
+                continue
+            url = f"{BEATPORT_URL}/chart/{chart['slug']}/{chart['id']}"
+            if _chart_url_matches(url, chart_bp_url_code):
+                charts[int(chart["id"])] = url
+    return [charts[chart_id] for chart_id in sorted(charts, reverse=True)]
+
+
+def _weekend_picks_windows(year: int, week: int) -> list[tuple[date, date]]:
+    """Return publish-date windows to search, narrowest first, for an ISO week."""
+    monday = date.fromisocalendar(year, week, 1)
+    return [
+        (monday - timedelta(days=1), monday + timedelta(days=1)),
+        (monday - timedelta(days=7), monday + timedelta(days=7)),
+    ]
+
+
+def _search_weekend_picks_http(chart_bp_url_code: str) -> list[str]:
+    """Find a weekend-picks chart in the all-charts listing filtered by publish date.
+
+    The artist charts page loads its list client-side, so the HTML has no charts.
+    """
+    match = WEEKEND_PICKS_RE.match(chart_bp_url_code)
+    if not match:
+        return []
+    try:
+        windows = _weekend_picks_windows(int(match.group(1)), int(match.group(2)))
+    except ValueError:
+        return []
+
+    for start, end in windows:
+        for page in range(1, CHARTS_MAX_PAGES + 1):
+            url = (
+                f"{BEATPORT_URL}/charts/all?page={page}&per_page={CHARTS_PER_PAGE}"
+                f"&publish_date={start.isoformat()}:{end.isoformat()}"
+            )
+            queries = _fetch_queries_http(url)
+            charts = extract_chart_urls(queries, chart_bp_url_code)
+            if charts:
+                return charts
+            if not extract_chart_urls(queries):
+                break  # past the last page
+    return []
+
+
+def _find_charts_http(url: str, chart_bp_url_code: str) -> list[str]:
+    """Find chart URLs over HTTP: from the page itself, then the charts listing."""
+    charts = extract_chart_urls(_fetch_queries_http(url), chart_bp_url_code)
+    if charts or not chart_bp_url_code:
+        return charts
+    return _search_weekend_picks_http(chart_bp_url_code)
+
+
+def _scrape_charts_selenium(url: str, max_wait: int, chart_bp_url_code: str) -> list[str]:
+    """Scrape chart links from the rendered page DOM with undetected-chromedriver."""
     max_load_retries = 3
-    last_error = None
+    last_error: Exception | None = None
 
     for attempt in range(max_load_retries):
         charts: list[str] = []
         try:
             driver = BeatportBrowser.get_driver()
-            logger.info(f"Loading URL: {url}")
+            logger.info(f"Loading URL in browser: {url}")
             driver.get(url)
-            sleep(SLEEP_LOAD_PAGE)  # Wait for page to load
-            _accept_cookies(driver)
-
+            BeatportBrowser.accept_cookies_once(driver)
             _wait_for_charts(driver, max_wait)
-            links = _extract_links(driver)
 
-            for link in links:
+            for link in _extract_links(driver):
                 try:
                     href = link.get_attribute("href")
                     if not href:
                         continue
                     full_url = (
-                        href
-                        if href.startswith("http")
-                        else f"https://www.beatport.com{href}"
+                        href if href.startswith("http") else f"{BEATPORT_URL}{href}"
                     )
-                    if (
-                        chart_bp_url_code and chart_bp_url_code in full_url
-                    ) or not chart_bp_url_code:
+                    if _chart_url_matches(full_url, chart_bp_url_code):
                         charts.append(full_url)
                 except Exception as e:
                     logger.debug(f"Error extracting link attribute: {e}")
@@ -410,9 +612,9 @@ def scrape_beatport_charts(
 
         except Exception as e:
             last_error = e
-            err_msg = str(e).split("\n")[0] if str(e) else type(e).__name__
             logger.warning(
-                f"Attempt {attempt + 1}/{max_load_retries} failed for {url}: {err_msg}"
+                f"Attempt {attempt + 1}/{max_load_retries} failed for {url}: "
+                f"{_short_error(e)}"
             )
             # If window is lost, force a driver reset for the next attempt
             if "no such window" in str(e).lower() or "session" in str(e).lower():
@@ -422,6 +624,58 @@ def scrape_beatport_charts(
 
     logger.error(f"Failed to scrape charts from {url}: {last_error}")
     return []
+
+
+def scrape_beatport_charts(
+    url: str, max_wait: int = 20, chart_bp_url_code: str = ""
+) -> list[str]:
+    """Find chart links for a Beatport artist charts page.
+
+    Uses the dehydrated JSON over HTTP first and falls back to scraping the rendered
+    page in a browser.
+
+    Args:
+        url: The Beatport artist page URL to scrape for charts.
+        max_wait: Maximum seconds to wait for chart links in the browser.
+        chart_bp_url_code: If provided, only charts with this slug are returned.
+
+    Returns:
+        A list of chart URLs, newest first when found over HTTP.
+
+    """
+    try:
+        charts = _find_charts_http(url, chart_bp_url_code)
+    except BeatportFetchError as e:
+        logger.warning(
+            f"HTTP chart lookup failed for {url} ({e}), falling back to browser"
+        )
+    else:
+        _log_fetch_method("HTTP (curl_cffi)")
+        if not charts:
+            # HTTP worked: the chart is not published yet, a browser won't find it
+            logger.warning(f"No chart matching '{chart_bp_url_code}' published yet")
+        return charts
+    return _scrape_charts_selenium(url, max_wait, chart_bp_url_code)
+
+
+def _find_tracks_results(
+    queries: list[dict[str, Any]], fallback_index: int
+) -> list[dict[str, Any]]:
+    """Return the track results of the tracks query, by key, else by index."""
+    for query in queries:
+        if not isinstance(query, dict):
+            continue
+        query_key = query.get("queryKey")
+        data = (query.get("state") or {}).get("data")
+        if (
+            isinstance(query_key, list)
+            and query_key
+            and "tracks" in str(query_key[0])
+            and isinstance(data, dict)
+            and isinstance(data.get("results"), list)
+        ):
+            return data["results"]
+    return queries[fallback_index]["state"]["data"]["results"]
 
 
 def get_top_100_playables(genre: str) -> list[dict]:
@@ -439,7 +693,7 @@ def get_top_100_playables(genre: str) -> list[dict]:
     )
 
     results_data = get_beatport_page_script_queries(url)
-    raw_tracks_dicts = results_data[0]["state"]["data"]["results"]
+    raw_tracks_dicts = _find_tracks_results(results_data, fallback_index=0)
     assert len(raw_tracks_dicts) > 0, f"No tracks found on the genre page: {url}"
 
     return raw_tracks_dicts
@@ -465,6 +719,7 @@ def parse_tracks(raw_tracks_dicts: list[dict]) -> list:
     tracks = []
     for track in raw_tracks_dicts:
         try:
+            track_id = track.get("id")
             duration_ms = int(track.get("length_ms") or 0)
             duration = str(track.get("length") or _format_duration_ms(duration_ms))
             published_date = (
@@ -478,8 +733,8 @@ def parse_tracks(raw_tracks_dicts: list[dict]) -> list:
             tracks.append(
                 BeatportTrack.model_validate(
                     {
-                        "name": track["name"],
-                        "mix": track.get("mix_name") or "",
+                        "name": track["name"].strip(),
+                        "mix": (track.get("mix_name") or "").strip(),
                         "artists": [
                             artist["name"] for artist in (track.get("artists") or [])
                         ],
@@ -495,11 +750,17 @@ def parse_tracks(raw_tracks_dicts: list[dict]) -> list:
                         "genres": genre_obj.get("name", ""),
                         "bpm": track.get("bpm"),
                         "key": key_obj.get("name", ""),
+                        "bp_id": int(track_id) if track_id is not None else None,
+                        "isrc": (track.get("isrc") or "").strip().upper(),
                     }
                 )
             )
         except Exception as e:
-            logger.warning(f"Failed to parse track {track}: {e}")
+            if isinstance(track, dict):
+                ref = f"id={track.get('id')} name={track.get('name')!r}"
+            else:
+                ref = type(track).__name__
+            logger.warning(f"Failed to parse track {ref}: {_short_error(e)}")
     return tracks
 
 
@@ -524,7 +785,16 @@ def _validate_chart_year(
     """Validate if the chart's release year matches the requested year."""
     try:
         results_data = get_beatport_page_script_queries(chart_url)
-        change_date_chart = results_data[0]["state"]["data"]["change_date"]
+        chart_data = next(
+            (
+                q["state"]["data"]
+                for q in results_data
+                if isinstance((q.get("state") or {}).get("data"), dict)
+                and "change_date" in q["state"]["data"]
+            ),
+            results_data[0]["state"]["data"],
+        )
+        change_date_chart = chart_data["change_date"]
 
         # TODO: better match release year
         is_year = bool(re.search(r"2[0-9]{3}-[0-9]{2}-[0-9]{2}", change_date_chart))
@@ -644,7 +914,7 @@ def get_chart(url: str) -> list[BeatportTrack]:
 
     """
     results_data = get_beatport_page_script_queries(url)
-    raw_tracks_dicts = results_data[1]["state"]["data"]["results"]
+    raw_tracks_dicts = _find_tracks_results(results_data, fallback_index=1)
     assert len(raw_tracks_dicts) > 0, f"No tracks found on the genre page: {url}"
 
     tracks_dicts = parse_tracks(raw_tracks_dicts)
@@ -716,29 +986,19 @@ def _get_label_max_pages(tracks_data: dict, per_page: int = 50) -> int:
 
 
 def _get_label_last_update(label: str, max_page_number: int) -> datetime:
-    """Load playlist history for a label and return its last update timestamp."""
-    playlist = find_playlist_chart_label(label)
-    if playlist["id"]:
-        update_hist_pl_tracks(playlist)
-        df_loc_hist = load_hist_file(playlist_id=playlist["id"], allow_empty=True)
-        try:
-            if len(df_loc_hist.index) > 0:
-                last_update = max(df_loc_hist.loc[:, "datetime_added"])
-                if isinstance(last_update, str):
-                    last_update = datetime.strptime(last_update, "%Y-%m-%dT%H:%M:%SZ")
-                else:
-                    last_update = last_update.tz_localize(None)
-                logger.info(
-                    f"Label {label} has {max_page_number} pages. "
-                    f"Last playlist update found {last_update}(UTC): "
-                )
-                return last_update
-        finally:
-            del df_loc_hist
-            gc.collect()
+    """Last time tracks were added to the label playlist (naive UTC), from history."""
+    from src.config import playlist_prefix
 
-    logger.info(f"Label {label} has {max_page_number} pages")
-    return datetime.min
+    playlist_id = get_playlist_id(f"{playlist_prefix}{label}")
+    last_update = HistoryStore.get().last_added(playlist_id) if playlist_id else None
+    if last_update is None:
+        logger.info(f"Label {label} has {max_page_number} pages, no playlist history")
+        return datetime.min
+    logger.info(
+        f"Label {label} has {max_page_number} pages. "
+        f"Last playlist update found {last_update}(UTC)"
+    )
+    return last_update
 
 
 def get_label_tracks(

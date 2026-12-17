@@ -1,10 +1,13 @@
-.PHONY: ipython beatporter build start stop ruff tests lint
+.PHONY: ipython beatporter dry-run build start stop ruff tests lint
 
 ipython:
 	uv run --frozen ipython
 
 beatporter:
 	export PYTHONPATH="$(pwd):$(pwd)/src" && uv run --frozen python src/beatporter.py
+
+dry-run:
+	export PYTHONPATH="$(pwd):$(pwd)/src" && uv run --frozen python src/beatporter.py --dry-run
 
 build:
 	docker buildx build --platform linux/amd64 -t beatporter:latest .

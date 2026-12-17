@@ -18,3 +18,5 @@ class BeatportTrack(BaseModel):
     duration: str
     duration_ms: int
     name_mix: str = ""
+    bp_id: int | None = None
+    isrc: str = ""

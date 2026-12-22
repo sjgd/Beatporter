@@ -105,6 +105,7 @@ def _transfer_excel_to_parquet_if_needed() -> None:
 
 
 def _download_state() -> None:
+    """Fetch the state files from GCS; only the history is required."""
     for file_name in SYNCED_FILES:
         try:
             download_file_to_gcs(file_name=file_name, local_folder=PATH_HIST_LOCAL)
@@ -132,8 +133,9 @@ def _upload_state() -> None:
                 return
 
 
-def _build_jobs(jobs: list[str]) -> list[dict]:
-    queue_: list[dict] = []
+def _build_jobs(jobs: list[str]) -> list[dict[str, Any]]:
+    """List the pages to scrape for the requested jobs."""
+    queue_: list[dict[str, Any]] = []
     if "charts" in jobs:
         for chart, code in charts.items():
             name, code = parse_chart_url_datetime(chart), parse_chart_url_datetime(code)
@@ -148,7 +150,7 @@ def _build_jobs(jobs: list[str]) -> list[dict]:
     return queue_
 
 
-def _scrape_job(job: dict) -> dict | None:
+def _scrape_job(job: dict[str, Any]) -> dict[str, Any] | None:
     """Scrape the tracks of one job; returns the job with its tracks, or None."""
     kind, name = job["type"], job["name"]
     logger.info(f"[Scraper] Scraping {kind}: {name}")
@@ -168,7 +170,9 @@ def _scrape_job(job: dict) -> dict | None:
 
 
 def _scraper_producer(
-    jobs: list[dict], results: queue.Queue, timings: dict[str, float]
+    jobs: list[dict[str, Any]],
+    results: queue.Queue[dict[str, Any] | None],
+    timings: dict[str, float],
 ) -> None:
     """Scrape every job in order and hand results to the Spotify consumer."""
     run_start = time.monotonic()
@@ -190,7 +194,7 @@ def _scraper_producer(
         results.put(None)
 
 
-def _sync_result(result: dict) -> None:
+def _sync_result(result: dict[str, Any]) -> None:
     """Match and add one scraped list to Spotify."""
     kind, name, tracks = result["type"], result["name"], result["tracks"]
     logger.info(" ")
@@ -201,7 +205,8 @@ def _sync_result(result: dict) -> None:
         add_new_tracks_to_playlist_chart_label(name, tracks, uri=result.get("uri"))
 
 
-def _timed(timings: dict[str, float], key: str, fn: Callable[[], Any]) -> Any:
+def _timed[T](timings: dict[str, float], key: str, fn: Callable[[], T]) -> T:
+    """Run ``fn`` and add its duration to ``timings[key]``."""
     start = time.monotonic()
     try:
         return fn()
@@ -210,6 +215,7 @@ def _timed(timings: dict[str, float], key: str, fn: Callable[[], Any]) -> Any:
 
 
 def _handle_backups() -> None:
+    """Copy the new tracks of each followed playlist to its backup."""
     report = RunReport.get()
     for playlist_name, org_playlist_id in spotify_bkp.items():
         logger.info(f"Backing up playlist : ***** {playlist_name} *****")
@@ -222,11 +228,13 @@ def _handle_backups() -> None:
 
 
 def _save_state() -> None:
+    """Write the history and the match cache to disk."""
     HistoryStore.get().flush()  # no-op in dry runs
     MatcherHolder.get().cache.save()  # matches are lookups, safe to keep
 
 
 def _run_maintenance(jobs: list[str], timings: dict[str, float]) -> None:
+    """Run the optional history refresh and deduplication jobs."""
     if "refresh_hist" in jobs:
         _timed(timings, "refresh_hist", refresh_all_playlists_history)
     if "dedup_playlists" in jobs:
@@ -242,7 +250,7 @@ def _run_maintenance(jobs: list[str], timings: dict[str, float]) -> None:
 def _run_sync(jobs: list[str], timings: dict[str, float]) -> None:
     """Scrape in a background thread and sync each list as soon as it is ready."""
     scrape_jobs = _build_jobs(jobs)
-    results: queue.Queue = queue.Queue()
+    results: queue.Queue[dict[str, Any] | None] = queue.Queue()
     scraper = threading.Thread(
         target=_scraper_producer,
         args=(scrape_jobs, results, timings),

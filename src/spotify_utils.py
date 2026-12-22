@@ -43,7 +43,7 @@ class SpotifyClient:
     """Shared Spotify client plus a cache of the user's playlists."""
 
     _instance: ClassVar[spotipy.Spotify | None] = None
-    _playlists: ClassVar[dict[str, dict] | None] = None  # name -> listing entry
+    _playlists: ClassVar[dict[str, dict[str, Any]] | None] = None  # name -> listing entry
     _lock: ClassVar[threading.RLock] = threading.RLock()
     dry_run: ClassVar[bool] = False
 
@@ -60,7 +60,7 @@ class SpotifyClient:
         return cls._instance
 
     @classmethod
-    def playlists(cls) -> dict[str, dict]:
+    def playlists(cls) -> dict[str, dict[str, Any]]:
         """The user's own playlists by name, fetched once per run."""
         with cls._lock:
             if cls._playlists is None:
@@ -70,7 +70,7 @@ class SpotifyClient:
     @classmethod
     def refresh_playlists_cache(cls) -> None:
         """Fetch all user playlists (id, snapshot id, size) in one paged listing."""
-        cache: dict[str, dict] = {}
+        cache: dict[str, dict[str, Any]] = {}
         for playlist in get_all_playlists():
             if playlist["owner"]["id"] == username:
                 items = playlist.get("tracks") or playlist.get("items") or {}
@@ -91,7 +91,7 @@ class SpotifyClient:
         return entry["id"] if entry else None
 
     @classmethod
-    def listing(cls, playlist_id: str) -> dict | None:
+    def listing(cls, playlist_id: str) -> dict[str, Any] | None:
         """Cached listing entry (snapshot id, size) for a playlist id."""
         for entry in cls.playlists().values():
             if entry["id"] == playlist_id:
@@ -117,7 +117,7 @@ def spotify_auth() -> spotipy.Spotify:
     return SpotifyClient.get_instance()
 
 
-def _slim_track(item: dict) -> dict:
+def _slim_track(item: dict[str, Any]) -> dict[str, Any]:
     """Keep only the fields the matcher reads.
 
     Results stay in memory for the whole run, and a full one weighs about 25 KB.
@@ -132,7 +132,7 @@ def _slim_track(item: dict) -> dict:
     }
 
 
-def search_tracks(query: str) -> list[dict]:
+def search_tracks(query: str) -> list[dict[str, Any]]:
     """Run one Spotify track search and return the result items.
 
     Raises:
@@ -151,7 +151,7 @@ def search_tracks(query: str) -> list[dict]:
     return [_slim_track(item) for item in items if item and item.get("id")]
 
 
-def get_all_playlists() -> list:
+def get_all_playlists() -> list[dict[str, Any]]:
     """Get all playlists of the current user."""
     spotify_ins = spotify_auth()
     pager = call(spotify_ins.current_user_playlists, limit=50)
@@ -188,7 +188,7 @@ def get_playlist_id(playlist_name: str) -> str | None:
     return SpotifyClient.get_cached_playlist_id(playlist_name)
 
 
-def ensure_playlist(playlist_name: str, context: str = "") -> dict:
+def ensure_playlist(playlist_name: str, context: str = "") -> dict[str, Any]:
     """Return ``{"name", "id"}`` for a playlist, creating it if missing."""
     playlist_id = get_playlist_id(playlist_name)
     if not playlist_id:
@@ -200,14 +200,16 @@ def ensure_playlist(playlist_name: str, context: str = "") -> dict:
     return {"name": playlist_name, "id": playlist_id}
 
 
-def find_playlist_chart_label(playlist_name: str) -> dict:
+def find_playlist_chart_label(playlist_name: str) -> dict[str, Any]:
     """Find a prefixed chart/label playlist, creating it if it doesn't exist."""
     from src.config import playlist_prefix
 
     return ensure_playlist(f"{playlist_prefix}{playlist_name}")
 
 
-def get_all_tracks_in_playlist(playlist_id: str, fields: str | None = None) -> list:
+def get_all_tracks_in_playlist(
+    playlist_id: str, fields: str | None = None
+) -> list[dict[str, Any]]:
     """Get all items of a playlist (paged)."""
     if playlist_id.startswith(DRY_RUN_PREFIX):
         return []
@@ -229,13 +231,14 @@ def get_all_tracks_in_playlist(playlist_id: str, fields: str | None = None) -> l
 
 
 def _current_snapshot(playlist_id: str) -> str | None:
+    """Snapshot id of a playlist; None for dry-run playlists."""
     if playlist_id.startswith(DRY_RUN_PREFIX):
         return None
     result = call(spotify_auth().playlist, playlist_id, fields="snapshot_id")
     return result.get("snapshot_id")
 
 
-def add_tracks_to_playlist(playlist_id: str, track_ids: list) -> None:
+def add_tracks_to_playlist(playlist_id: str, track_ids: list[str]) -> None:
     """Add tracks to a playlist in chunks of 100 (no-op in dry runs)."""
     if not track_ids or SpotifyClient.dry_run:
         return
@@ -269,7 +272,7 @@ def clear_playlist(playlist_id: str) -> None:
         )
 
 
-def sync_playlist_history(playlist: dict, force: bool = False) -> None:
+def sync_playlist_history(playlist: dict[str, Any], force: bool = False) -> None:
     """Record in the history any track in the playlist that it does not know yet.
 
     Skipped when the playlist's snapshot id has not changed since the last sync.
@@ -305,12 +308,12 @@ def sync_playlist_history(playlist: dict, force: bool = False) -> None:
     store.set_snapshot(playlist["id"], current or _current_snapshot(playlist["id"]))
 
 
-def update_hist_pl_tracks(playlist: dict) -> None:
+def update_hist_pl_tracks(playlist: dict[str, Any]) -> None:
     """Update the history with the current content of a playlist."""
     sync_playlist_history(playlist)
 
 
-def known_track_ids(playlist: dict) -> set[str]:
+def known_track_ids(playlist: dict[str, Any]) -> set[str]:
     """Track ids that must not be added again, according to the digging mode."""
     store = HistoryStore.get()
     if digging_mode == "all":
@@ -321,6 +324,7 @@ def known_track_ids(playlist: dict) -> set[str]:
 def _same_song_present(
     index: dict[str, list[frozenset[str]]], song_label: str | None
 ) -> bool:
+    """Whether the song is indexed with at least one common artist."""
     if not song_label:
         return False
     key, artists = song_signature(song_label)
@@ -328,7 +332,7 @@ def _same_song_present(
 
 
 def add_new_tracks(
-    playlist: dict,
+    playlist: dict[str, Any],
     tracks: list[tuple[str, str, str | None]],
     known: set[str] | None = None,
 ) -> list[tuple[str, str]]:
@@ -409,7 +413,7 @@ def back_up_spotify_playlist(playlist_name: str, org_playlist_id: str) -> list[s
     return [label for _, label in added]
 
 
-def update_playlist_description_with_date(playlist: dict) -> None:
+def update_playlist_description_with_date(playlist: dict[str, Any]) -> None:
     """Set "Updated on <today>." at the end of the playlist description."""
     if SpotifyClient.dry_run:
         return

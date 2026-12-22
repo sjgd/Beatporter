@@ -21,6 +21,7 @@ _HEADER_RE = re.compile(r"^===== RUN (\d{4}-\d{2}-\d{2} \d{2}:\d{2})")
 
 
 def _spotify_url(track_id: str) -> str:
+    """Web link of a Spotify track."""
     return f"https://open.spotify.com/track/{track_id}"
 
 
@@ -70,12 +71,12 @@ class RunReport:
     path: Path | None
     dry_run: bool = False
     started: datetime = field(default_factory=datetime.now)
-    added: Counter = field(default_factory=Counter)
+    added: Counter[str] = field(default_factory=Counter[str])
     missed: dict[str, list[str]] = field(default_factory=lambda: defaultdict(list))
     low_confidence: list[str] = field(default_factory=list)
     failures: list[str] = field(default_factory=list)
     timings: dict[str, float] = field(default_factory=dict)
-    methods: Counter = field(default_factory=Counter)
+    methods: Counter[str] = field(default_factory=Counter[str])
     n_searches: int = 0
 
     _instance: ClassVar[RunReport | None] = None
@@ -106,12 +107,14 @@ class RunReport:
         return report
 
     def _write(self, text: str) -> None:
+        """Append text to the feed file, if there is one."""
         if not self.path:
             return
         with self._lock, self.path.open("a", encoding="utf-8") as fh:
             fh.write(text)
 
     def _line(self, text: str) -> None:
+        """Append a line prefixed with the current time."""
         self._write(f"{datetime.now():%H:%M} {text}\n")
 
     def record_match(self, playlist: str, result: MatchResult) -> None:

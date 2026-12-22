@@ -1,6 +1,7 @@
 """Offline tests for the Beatport -> Spotify matcher."""
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -17,7 +18,9 @@ from src.models import BeatportTrack
 from src.spotify_utils import _slim_track
 
 
-def bp(name: str, mix: str, artists: list[str], ms: int = 360000, **kw) -> BeatportTrack:
+def bp(
+    name: str, mix: str, artists: list[str], ms: int = 360000, **kw: Any
+) -> BeatportTrack:
     """Build a Beatport track with defaults."""
     return BeatportTrack(
         name=name,
@@ -32,7 +35,9 @@ def bp(name: str, mix: str, artists: list[str], ms: int = 360000, **kw) -> Beatp
     )
 
 
-def sp(tid: str, name: str, artists: list[str], ms: int = 360000, **album) -> dict:
+def sp(
+    tid: str, name: str, artists: list[str], ms: int = 360000, **album: str
+) -> dict[str, Any]:
     """Build a Spotify search item."""
     return {
         "id": tid,
@@ -46,12 +51,12 @@ def sp(tid: str, name: str, artists: list[str], ms: int = 360000, **album) -> di
 class FakeSearch:
     """Return canned results per query prefix and count calls."""
 
-    def __init__(self, results: dict[str, list[dict]]) -> None:
+    def __init__(self, results: dict[str, list[dict[str, Any]]]) -> None:
         """Map query substrings to result lists."""
         self.results = results
         self.calls: list[str] = []
 
-    def __call__(self, query: str) -> list[dict]:
+    def __call__(self, query: str) -> list[dict[str, Any]]:
         """Run a fake search."""
         self.calls.append(query)
         for key, items in self.results.items():
@@ -185,7 +190,7 @@ def test_search_error_not_cached() -> None:
     """A failed search is reported as an error and not cached as a miss."""
     from src.matching import SearchError
 
-    def failing(query: str) -> list[dict]:
+    def failing(_query: str) -> list[dict[str, Any]]:
         raise SearchError("429")
 
     matcher = Matcher(failing)

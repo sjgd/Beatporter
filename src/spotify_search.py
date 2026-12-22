@@ -2,6 +2,7 @@
 
 import logging
 from pathlib import Path
+from typing import Any
 
 from src.config import (
     ROOT_PATH,
@@ -70,7 +71,7 @@ def match_tracks(tracks: list[BeatportTrack], playlist_name: str) -> list[MatchR
 
 
 def _add(
-    playlist: dict, entries: list[Added], known: set[str] | None = None
+    playlist: dict[str, Any], entries: list[Added], known: set[str] | None = None
 ) -> list[Added]:
     """Add entries not yet in the playlist history and write them to the feed."""
     by_id = {e.spotify_id: e for e in entries}
@@ -85,6 +86,7 @@ def _add(
 
 
 def _found(results: list[MatchResult]) -> list[Added]:
+    """Playlist entries for the tracks that were matched."""
     return [Added.from_match(r) for r in results if r.spotify_id]
 
 
@@ -103,7 +105,7 @@ def add_new_tracks_to_playlist_chart_label(
 
 
 def _daily_candidates(
-    found: list[Added], known: set[str], persistent: dict, room: int
+    found: list[Added], known: set[str], persistent: dict[str, Any], room: int
 ) -> list[Added]:
     """Today's chart first, then the freshest tracks of the persistent playlist."""
     known = set(known)

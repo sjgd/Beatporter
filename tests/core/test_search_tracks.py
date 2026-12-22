@@ -3,6 +3,7 @@
 import json
 import logging
 from datetime import datetime
+from typing import Any
 
 from src.config import ROOT_PATH
 from src.models import BeatportTrack
@@ -18,11 +19,10 @@ valid_arguments = ["backup", "chart", "genre", "label"]
 # Use https://open.spotify.com/track/4zC9MjbIIHJoBpny7Sh35s to explore a track
 
 
-def load_test_tracks(file: str) -> dict:
+def load_test_tracks(file: str) -> dict[str, Any]:
     """Load test tracks."""
     with open(ROOT_PATH + f"tests/core/{file}") as json_file:
-        tracks = json.load(json_file)
-        return tracks
+        return json.load(json_file)
 
 
 def test_track_blondish() -> None:

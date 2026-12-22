@@ -25,10 +25,14 @@ CHALLENGE_HTML = "<html><head><title>Just a moment...</title></head><body></body
 
 
 def _html(name: str) -> str:
+    """Read a saved Beatport page."""
     return (FIXTURES / f"{name}.html").read_text()
 
 
-def _response(status: int = 200, text: str = "", headers: dict | None = None) -> Any:
+def _response(
+    status: int = 200, text: str = "", headers: dict[str, Any] | None = None
+) -> MagicMock:
+    """Build a fake HTTP response."""
     response = MagicMock()
     response.status_code = status
     response.text = text
@@ -36,13 +40,15 @@ def _response(status: int = 200, text: str = "", headers: dict | None = None) ->
     return response
 
 
-def _session(*responses: Any) -> MagicMock:
+def _session(*responses: MagicMock | Exception) -> MagicMock:
+    """Build a fake session returning the responses in order."""
     session = MagicMock()
     session.get.side_effect = list(responses)
     return session
 
 
 def _charts_query(charts: list[tuple[int, str]]) -> list[dict[str, Any]]:
+    """Build the charts listing query embedded in a page."""
     return [
         {
             "queryKey": ["charts-page=1&per_page=100"],

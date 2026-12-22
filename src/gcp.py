@@ -26,9 +26,7 @@ def get_gcp_client_info() -> storage.Client:
         service_account_info
     )
 
-    storage_client = storage.Client(project=PROJECT_ID, credentials=storage_credentials)
-
-    return storage_client
+    return storage.Client(project=PROJECT_ID, credentials=storage_credentials)
 
 
 def get_gcs_blob(file_name: str, bucket_folder: str = "") -> storage.Blob:
@@ -45,9 +43,7 @@ def get_gcs_blob(file_name: str, bucket_folder: str = "") -> storage.Blob:
     """
     bucket = get_gcp_client_info().bucket(BUCKET_NAME)
     destination_blob_name = bucket_folder + file_name
-    blob = bucket.blob(destination_blob_name)
-
-    return blob
+    return bucket.blob(destination_blob_name)
 
 
 def download_file_to_gcs(

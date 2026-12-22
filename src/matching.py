@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from difflib import SequenceMatcher
 from pathlib import Path
-from typing import ClassVar
+from typing import Any, ClassVar
 
 import pandas as pd
 
@@ -28,7 +28,7 @@ MIN_ARTIST = 0.75
 MIN_TITLE = 0.8
 NOT_FOUND_RETRY_DAYS = 7
 
-SearchFn = Callable[[str], list[dict]]
+SearchFn = Callable[[str], list[dict[str, Any]]]
 
 _FEAT_RE = re.compile(
     r"\s*(?:[\(\[](?:feat|ft|featuring|with)\b[^\)\]]*[\)\]]"
@@ -208,6 +208,7 @@ def similarity(a: str, b: str) -> float:
 
 
 def _split_artists(names: list[str]) -> list[str]:
+    """Split joint credits ("A & B", "A x B") into single artists."""
     out: list[str] = []
     for name in names:
         out.extend(p for p in re.split(r"\s*(?:,|&| x | and | vs\.? )\s*", name) if p)
@@ -225,6 +226,7 @@ _OTHER_VERSION = 0.5  # another named version: never enough alone
 
 
 def _mix_score(bp_mix: MixClass, sp_mix: MixClass, sp_artist_tokens: set[str]) -> float:
+    """Score how compatible two versions are, from 0 to 1."""
     if bp_mix.kind == "original":
         if sp_mix.kind != "original":
             return 0.0
@@ -247,6 +249,7 @@ def _mix_score(bp_mix: MixClass, sp_mix: MixClass, sp_artist_tokens: set[str]) -
 
 
 def _duration_score(bp_ms: int, sp_ms: int, bp_mix: MixClass) -> float:
+    """Score how close two durations are; a shorter edit is tolerated."""
     if not bp_ms or not sp_ms:
         return 1.0
     if sp_ms < 0.35 * bp_ms:
@@ -265,7 +268,7 @@ def _duration_score(bp_ms: int, sp_ms: int, bp_mix: MixClass) -> float:
 class Candidate:
     """One Spotify search result with its match scores."""
 
-    item: dict
+    item: dict[str, Any]
     score: float = 0.0
     artist: float = 0.0
     title: float = 0.0
@@ -293,7 +296,7 @@ class Candidate:
         )
 
 
-def score_candidate(track: BeatportTrack, item: dict) -> Candidate:
+def score_candidate(track: BeatportTrack, item: dict[str, Any]) -> Candidate:
     """Score how well a Spotify search result matches a Beatport track."""
     sp_artists = [a["name"] for a in item.get("artists", [])]
     full_name = item.get("name", "")
@@ -337,6 +340,7 @@ def score_candidate(track: BeatportTrack, item: dict) -> Candidate:
 
 
 def _queries(track: BeatportTrack) -> list[str]:
+    """Text searches to try for a track, most precise first."""
     name, mix = beatport_name_mix(track)
     title = strip_feat(name).replace('"', "")
     artists = [clean_artist(a).replace('"', "") for a in track.artists] or [""]
@@ -414,14 +418,14 @@ class MatchCache:
         """Load the cache from ``path`` if it exists; ``None`` keeps it in memory."""
         self.path = path
         self._lock = threading.Lock()
-        self._rows: dict[str, dict] = {}
+        self._rows: dict[str, dict[str, Any]] = {}
         self._dirty = False
         if path and path.exists():
             df = pd.read_parquet(path)
             self._rows = {r["key"]: r for r in df.to_dict("records")}
             logger.info(f"Loaded match cache with {len(self._rows):,} entries")
 
-    def get(self, key: str) -> dict | None:
+    def get(self, key: str) -> dict[str, Any] | None:
         """Return a usable cache entry, or None if absent or due for a retry."""
         with self._lock:
             row = self._rows.get(key)
@@ -473,10 +477,11 @@ class Matcher:
         """Build a matcher on a search function returning Spotify track items."""
         self._search = search
         self.cache = cache or MatchCache(None)
-        self._query_cache: dict[str, list[dict]] = {}
+        self._query_cache: dict[str, list[dict[str, Any]]] = {}
         self.n_searches = 0
 
-    def _run(self, query: str) -> list[dict]:
+    def _run(self, query: str) -> list[dict[str, Any]]:
+        """Search once per distinct query and reuse the results."""
         if query not in self._query_cache:
             self.n_searches += 1
             self._query_cache[query] = self._search(query)
@@ -502,6 +507,7 @@ class Matcher:
         return result
 
     def _match_uncached(self, track: BeatportTrack) -> MatchResult:
+        """Search by ISRC, then by text, and keep the best candidate."""
         n_before = self.n_searches
         seen: dict[str, Candidate] = {}
 
@@ -546,6 +552,7 @@ class Matcher:
         n_before: int,
         alternatives: list[str],
     ) -> MatchResult:
+        """Build the match result of an accepted candidate."""
         return MatchResult(
             track,
             cand.id,

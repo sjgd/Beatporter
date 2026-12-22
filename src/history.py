@@ -7,7 +7,7 @@ import logging
 import threading
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import ClassVar
+from typing import Any, ClassVar
 
 import pandas as pd
 
@@ -39,7 +39,7 @@ class HistoryStore:
         self.snapshots_path = snapshots_path
         self.read_only = read_only
         self._lock = threading.RLock()
-        self._pending: list[dict] = []
+        self._pending: list[dict[str, Any]] = []
         self._df = self._load(hist_path)
         self._min_rows = len(self._df.drop_duplicates(subset=["playlist_id", "track_id"]))
         self._by_playlist: dict[str, set[str]] = {}
@@ -52,7 +52,9 @@ class HistoryStore:
             keys = pd.read_parquet(self.keys_path)
             self._track_keys = {
                 t: (k, frozenset(a.split("|")))
-                for t, k, a in zip(keys["track_id"], keys["key"], keys["artists"])
+                for t, k, a in zip(
+                    keys["track_id"], keys["key"], keys["artists"], strict=True
+                )
             }
 
     @classmethod
@@ -73,6 +75,7 @@ class HistoryStore:
 
     @staticmethod
     def _load(path: Path) -> pd.DataFrame:
+        """Read the history parquet, or start empty if there is none."""
         if not path.exists():
             logger.warning(f"No history file at {path}, starting empty")
             return pd.DataFrame(columns=HIST_COLUMNS)
@@ -100,6 +103,7 @@ class HistoryStore:
         return snapshots
 
     def _index(self, playlist_id: str) -> None:
+        """Build the track id and name sets of a playlist on first use."""
         if playlist_id in self._by_playlist:
             return
         rows = self._df[self._df["playlist_id"].astype(str) == playlist_id]
@@ -118,7 +122,11 @@ class HistoryStore:
             rows = self._df[self._df["playlist_id"].astype(str) == playlist_id]
             rows = rows.sort_values("datetime_added", kind="stable")
             ordered = list(
-                zip(rows["track_id"].astype(str), rows["artist_name"].astype(str))
+                zip(
+                    rows["track_id"].astype(str),
+                    rows["artist_name"].astype(str),
+                    strict=True,
+                )
             )
             ordered += [
                 (r["track_id"], r["artist_name"])
@@ -149,7 +157,11 @@ class HistoryStore:
         return max(all_times).tz_convert(None).to_pydatetime()
 
     def add(
-        self, playlist: dict, track_id: str, artist_name: str, added_at: str | None = None
+        self,
+        playlist: dict[str, Any],
+        track_id: str,
+        artist_name: str,
+        added_at: str | None = None,
     ) -> None:
         """Record that ``track_id`` is in ``playlist``."""
         with self._lock:

@@ -18,6 +18,8 @@ from curl_cffi import requests as cffi_requests
 from pandas import to_datetime
 from selenium.common.exceptions import NoSuchWindowException, WebDriverException
 from selenium.webdriver.common.by import By
+from selenium.webdriver.remote.webdriver import WebDriver
+from selenium.webdriver.remote.webelement import WebElement
 from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.support.ui import WebDriverWait
 
@@ -65,7 +67,7 @@ class BeatportFetchError(Exception):
     """Raised when a Beatport page cannot be fetched or parsed over HTTP."""
 
 
-def _accept_cookies(driver: Any) -> None:
+def _accept_cookies(driver: WebDriver) -> None:
     """Attempt to accept cookies if a banner is present."""
     try:
         # Check if window still exists
@@ -97,11 +99,11 @@ HEADERS = {
 class BeatportBrowser:
     """Manages a persistent browser instance for Beatport scraping."""
 
-    _driver: Any = None
+    _driver: WebDriver | None = None
     _cookies_accepted: bool = False
 
     @classmethod
-    def get_driver(cls) -> Any:
+    def get_driver(cls) -> WebDriver:
         """Get or create the persistent driver instance."""
         is_dead = False
         if cls._driver is not None:
@@ -117,7 +119,7 @@ class BeatportBrowser:
                 is_dead = True
 
         if cls._driver is None or is_dead:
-            if is_dead:
+            if cls._driver is not None:
                 logger.warning("Persistent driver session invalid, recreating...")
                 with suppress(Exception):
                     cls._driver.quit()
@@ -127,7 +129,7 @@ class BeatportBrowser:
         return cls._driver
 
     @classmethod
-    def accept_cookies_once(cls, driver: Any) -> None:
+    def accept_cookies_once(cls, driver: WebDriver) -> None:
         """Accept the cookie banner once per driver, as each try waits up to 5 s."""
         if not cls._cookies_accepted:
             _accept_cookies(driver)
@@ -202,7 +204,7 @@ def _restore_mac_focus(active_app: str | None, delay_seconds: int = 0) -> None:
             subprocess.run(cmd, capture_output=True)
 
 
-def _get_driver(max_retries: int = 3) -> Any:
+def _get_driver(max_retries: int = 3) -> WebDriver:
     """Create a new undetected_chromedriver instance with retries."""
     import undetected_chromedriver as uc
 
@@ -255,9 +257,10 @@ def _get_driver(max_retries: int = 3) -> Any:
             if i == max_retries - 1:
                 raise
             sleep(5)
+    raise ValueError("max_retries must be at least 1")
 
 
-def _wait_for_dehydrated_state(driver: Any, url: str) -> str:
+def _wait_for_dehydrated_state(driver: WebDriver, url: str) -> str:
     """Wait for dehydratedState to appear in page source and return it."""
     page_source = ""
     for i in range(60):
@@ -332,7 +335,7 @@ def extract_next_data_queries(html: str) -> list[dict[str, Any]]:
     return queries
 
 
-def _get_http_session() -> Any:
+def _get_http_session() -> cffi_requests.Session:
     """Return the shared curl_cffi session, impersonating Chrome's TLS fingerprint."""
     if _http_state["session"] is None:
         _http_state["session"] = cffi_requests.Session(impersonate=HTTP_IMPERSONATE)
@@ -466,7 +469,7 @@ def get_beatport_page_script_queries(url: str) -> list[dict[str, Any]]:
     return queries
 
 
-def _wait_for_charts(driver: Any, max_wait: int) -> None:
+def _wait_for_charts(driver: WebDriver, max_wait: int) -> None:
     """Wait for chart links, which the page loads client-side after the HTML."""
     for _ in range(max_wait):
         try:
@@ -484,7 +487,7 @@ def _wait_for_charts(driver: Any, max_wait: int) -> None:
         sleep(1)
 
 
-def _extract_links(driver: Any) -> list:
+def _extract_links(driver: WebDriver) -> list[WebElement]:
     """Extract chart links from the page."""
     try:
         if not driver.window_handles:
@@ -678,7 +681,7 @@ def _find_tracks_results(
     return queries[fallback_index]["state"]["data"]["results"]
 
 
-def get_top_100_playables(genre: str) -> list[dict]:
+def get_top_100_playables(genre: str) -> list[dict[str, Any]]:
     """Get top 100 tracks for a given genre.
 
     Args:
@@ -706,7 +709,7 @@ def _format_duration_ms(duration_ms: int) -> str:
     return f"{minutes}:{seconds:02d}"
 
 
-def parse_tracks(raw_tracks_dicts: list[dict]) -> list:
+def parse_tracks(raw_tracks_dicts: list[dict[str, Any]]) -> list[BeatportTrack]:
     """Parse tracks from Beatport JSON response.
 
     Args:
@@ -938,11 +941,10 @@ def parse_chart_url_datetime(date_str: str) -> str:
     """
     if datetime.today().weekday() > 5:
         return (datetime.today() - timedelta(days=6)).strftime(date_str)
-    else:
-        return datetime.today().strftime(date_str)
+    return datetime.today().strftime(date_str)
 
 
-def _extract_label_tracks_data(results_data: Any) -> dict:
+def _extract_label_tracks_data(results_data: list[Any]) -> dict[str, Any]:
     """Extract the tracks query state data from Beatport dehydrated queries."""
     for query in results_data:
         if not isinstance(query, dict):
@@ -965,7 +967,7 @@ def _extract_label_tracks_data(results_data: Any) -> dict:
     raise ValueError("Could not find tracks query data in label page response")
 
 
-def _get_label_max_pages(tracks_data: dict, per_page: int = 50) -> int:
+def _get_label_max_pages(tracks_data: dict[str, Any], per_page: int = 50) -> int:
     """Determine total number of pages from label tracks query data."""
     page_str = tracks_data.get("page")
     if isinstance(page_str, str) and "/" in page_str:

@@ -12,6 +12,7 @@ from src.run_report import Added, RunReport, trim_feed
 
 
 def _store(tmp_path: Path, read_only: bool = False) -> HistoryStore:
+    """Build a store holding a single track."""
     hist = tmp_path / "hist.parquet"
     pd.DataFrame(
         [["p1", "P1", "t1", pd.Timestamp("2026-01-01", tz="UTC"), "A"]],

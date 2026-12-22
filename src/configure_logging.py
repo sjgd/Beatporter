@@ -82,6 +82,8 @@ def configure_logging() -> None:
         stream=sys.stdout,
     )
 
-    # Remove spotify util.py logs
-    # Need to modify to LOGGER at .venv/lib/python3.13/site-packages/spotipy/util.py:169
     logging.getLogger("spotipy.util").setLevel(logging.ERROR)
+    # Debug HTTP logs carry the Bearer token and every search payload
+    for name in ("spotipy", "urllib3", "requests", "curl_cffi", "google", "matplotlib"):
+        logging.getLogger(name).setLevel(logging.INFO)
+    logging.getLogger("urllib3").setLevel(logging.WARNING)

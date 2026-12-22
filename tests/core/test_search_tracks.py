@@ -3,10 +3,13 @@
 import json
 import logging
 from datetime import datetime
+from typing import Any
+
+import pytest
 
 from src.config import ROOT_PATH
 from src.models import BeatportTrack
-from src.spotify_search import search_for_track_v4, search_track_function
+from src.spotify_search import search_track_function
 
 logger = logging.getLogger("test_search_tracks")
 
@@ -18,11 +21,10 @@ valid_arguments = ["backup", "chart", "genre", "label"]
 # Use https://open.spotify.com/track/4zC9MjbIIHJoBpny7Sh35s to explore a track
 
 
-def load_test_tracks(file: str) -> dict:
+def load_test_tracks(file: str) -> dict[str, Any]:
     """Load test tracks."""
     with open(ROOT_PATH + f"tests/core/{file}") as json_file:
-        tracks = json.load(json_file)
-        return tracks
+        return json.load(json_file)
 
 
 def test_track_blondish() -> None:
@@ -42,9 +44,9 @@ def test_track_blondish() -> None:
         "duration_ms": 395040,
     }
     track_search = BeatportTrack(**track_search)
-    track_id = search_track_function(track_search, silent=True)
+    track_id = search_track_function(track_search, use_cache=False)
     logger.info(track_search)
-    assert track_id == "4u3XiAwJ2U9Kxgy57gcAPB"
+    assert track_id is None  # Spotify only has a 3:30 cut of 6:35
 
 
 def test_track_toma() -> None:
@@ -63,7 +65,7 @@ def test_track_toma() -> None:
         "duration_ms": 323720,
     }
     track_search = BeatportTrack(**track_search)
-    track_id = search_track_function(track_search)
+    track_id = search_track_function(track_search, use_cache=False)
     logger.info(track_search)
     assert track_id == "3plaSBlILmcUoVBAHDca5c"
 
@@ -84,7 +86,7 @@ def test_track_10() -> None:
         "duration_ms": 397755,
     }
     track_search = BeatportTrack(**track_search)
-    track_id = search_track_function(track_search)
+    track_id = search_track_function(track_search, use_cache=False)
     logger.info(track_search)
     assert track_id == "3jqEqTgf4gxvJfDsvRcOlC"
 
@@ -105,11 +107,9 @@ def test_track_mumble() -> None:
         "duration_ms": 397500,
     }
     track_search = BeatportTrack(**track_search)
-    track_id = search_track_function(track_search)
+    track_id = search_track_function(track_search, use_cache=False)
     logger.info(track_search)
-    # Or could be 7gznOBAlfJYgOBGdMM3Pas also
-    # Org 5I3iJRM1eSpg2QNg4kc35c
-    assert track_id == "7gznOBAlfJYgOBGdMM3Pas"
+    assert track_id is None  # Spotify only has a 3:34 cut of 6:37
 
 
 def test_track_so_bad() -> None:
@@ -128,7 +128,7 @@ def test_track_so_bad() -> None:
         "duration_ms": 364651,
     }
     track_search = BeatportTrack(**track_search)
-    track_id = search_track_function(track_search)
+    track_id = search_track_function(track_search, use_cache=False)
     logger.info(track_search)
     assert track_id == "490QKNw0N4EItGZJPt0tqm"
 
@@ -149,7 +149,7 @@ def test_track_eelke() -> None:
         "duration_ms": 416553,
     }
     track_search = BeatportTrack(**track_search)
-    track_id = search_track_function(track_search)
+    track_id = search_track_function(track_search, use_cache=False)
     logger.info(track_search)
     # Could also be "46nC3sh5ujmckoYZPUVmDc" or "4zC9MjbIIHJoBpny7Sh35s"
     # Org 4zC9MjbIIHJoBpny7Sh35s
@@ -172,7 +172,7 @@ def test_track_paul() -> None:
         "duration_ms": 374452,
     }
     track_search = BeatportTrack(**track_search)
-    track_id = search_track_function(track_search)
+    track_id = search_track_function(track_search, use_cache=False)
     logger.info(track_search)
     assert track_id is None
 
@@ -193,7 +193,7 @@ def test_track_glances() -> None:
         "duration_ms": 355555,
     }
     track_search = BeatportTrack(**track_search)
-    track_id = search_track_function(track_search)
+    track_id = search_track_function(track_search, use_cache=False)
     logger.info(track_search)
     assert track_id == "1rlmw9jPyDnYv9lnYKI1IO"
 
@@ -214,7 +214,7 @@ def test_track_skantia() -> None:
         "duration_ms": 252558,
     }
     track_search = BeatportTrack(**track_search)
-    track_id = search_track_function(track_search)
+    track_id = search_track_function(track_search, use_cache=False)
     logger.info(track_search)
     assert track_id == "3FXk5VM9d9ix0Xem3KSywt"
 
@@ -236,14 +236,14 @@ def test_track_kolter() -> None:
         "key": "Db Major",
     }
     track_search = BeatportTrack(**track_search)
-    track_id = search_track_function(track_search)
+    track_id = search_track_function(track_search, use_cache=False)
     logger.info(track_search)
 
-    assert track_id == "1Q8WZ2aN87ld2vcb9UmrTB"
+    assert track_id is None  # Spotify only has a 3:41 cut of 6:14
 
 
 def test_9oases_extended_remix() -> None:
-    """Test track 9OASES Extended Remix."""
+    """Spotify only has a 2:36 cut of this 5:17 remix: too short, so no match."""
     track_search = {
         "name": "Tremble (ft. Kim English)",
         "mix": "9OASES Extended Remix",
@@ -259,7 +259,57 @@ def test_9oases_extended_remix() -> None:
         "key": "Bb Minor",
     }
     track_search = BeatportTrack(**track_search)
-    track_id = search_for_track_v4(track_search)
+    track_id = search_track_function(track_search, use_cache=False)
     logger.info(track_search)
 
-    assert track_id == "74HzDkCaSgCIeAPi06uxAv"
+    assert track_id is None
+
+
+@pytest.mark.parametrize(
+    ("name", "mix", "artists", "duration_ms", "expected"),
+    [
+        # The full 6:14 version wins over three 3:33 copies
+        (
+            "The Shake",
+            "Extended Mix",
+            ["Ellis Moss"],
+            374032,
+            "6UX4Asr5w2q3RVwYTF0wC1",
+        ),
+        # Spotify only has a 2:35 cut of 5:05
+        ("Jumpin'", "Extended", ["CID", "Westend"], 304761, None),
+        # Spotify only has a 2:35 cut of 4:23, and a "Vocal Mix" to avoid
+        ("Set U Free", "Extended Mix", ["GUZ (NL)"], 263040, None),
+        # Apostrophe in the title
+        (
+            "Don't Touch The Pool",
+            "Original Mix",
+            ["FOVOS"],
+            227302,
+            "5rSrOQDF7rS88ggKV3tzN1",
+        ),
+        # Artist written "dillon nathaniel." on Spotify, and a 3:25 copy to avoid
+        (
+            "Don't Make Me",
+            "Original Mix",
+            ["Dillon Nathaniel"],
+            346666,
+            "0oaQWso2sSj8EVyFwOh1IF",
+        ),
+    ],
+)
+def test_known_issues(
+    name: str, mix: str, artists: list[str], duration_ms: int, expected: str | None
+) -> None:
+    """Tracks that used to be missed or matched to the wrong version."""
+    track = BeatportTrack(
+        name=name,
+        mix=mix,
+        artists=artists,
+        remixers=[],
+        release=name,
+        label="",
+        duration="",
+        duration_ms=duration_ms,
+    )
+    assert search_track_function(track, use_cache=False) == expected

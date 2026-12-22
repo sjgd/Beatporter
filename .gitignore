@@ -121,3 +121,6 @@ token.json
 *.xlsx
 .DS_Store
 hist_playlists_tracks.pkl.gz
+
+# Cache
+/cache

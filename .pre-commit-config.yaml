@@ -1,0 +1,26 @@
+# Same checks and versions as `make lint`; enable once with `pre-commit install`
+repos:
+  - repo: local
+    hooks:
+      - id: ruff-format
+        name: ruff format
+        entry: uv run --frozen ruff format
+        language: system
+        types: [python]
+      - id: ruff-check
+        name: ruff check
+        entry: uv run --frozen ruff check --fix
+        language: system
+        types: [python]
+      - id: mypy
+        name: mypy
+        entry: uv run --frozen mypy --config-file pyproject.toml ./src ./tests
+        language: system
+        types: [python]
+        pass_filenames: false
+      - id: interrogate
+        name: docstrings
+        entry: uv run --frozen interrogate ./src ./tests
+        language: system
+        types: [python]
+        pass_filenames: false

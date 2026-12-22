@@ -7,7 +7,6 @@ import threading
 from collections.abc import Callable
 from datetime import datetime
 from functools import wraps
-from typing import Any, TypeVar, cast
 
 import pandas as pd
 import psutil
@@ -25,18 +24,16 @@ logger = logging.getLogger("utils")
 
 _hist_file_lock = threading.RLock()
 
-F = TypeVar("F", bound=Callable[..., Any])
 
-
-def thread_safe_hist(func: F) -> F:  # noqa: UP047
+def thread_safe_hist[**P, R](func: Callable[P, R]) -> Callable[P, R]:
     """Ensure thread-safe operations on the history file."""
 
     @wraps(func)
-    def wrapper(*args: Any, **kwargs: Any) -> Any:
+    def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
         with _hist_file_lock:
             return func(*args, **kwargs)
 
-    return cast(F, wrapper)
+    return wrapper
 
 
 def _load_and_optimize_parquet(file_path: str) -> pd.DataFrame:
@@ -68,7 +65,7 @@ def _handle_missing_history_file(file_path: str, allow_empty: bool) -> pd.DataFr
     if allow_empty:
         # Default columns, though YouTube might have more/different ones
         # and append_to_hist_file will handle the concat
-        df_hist_pl_tracks = pd.DataFrame(
+        return pd.DataFrame(
             columns=[
                 "playlist_id",
                 "playlist_name",
@@ -77,14 +74,12 @@ def _handle_missing_history_file(file_path: str, allow_empty: bool) -> pd.DataFr
                 "artist_name",
             ]
         )
-        return df_hist_pl_tracks
 
     # Try to load excel file if it exists (only for Spotify hist)
     excel_path = file_path.replace(".parquet.gz", ".xlsx")
     if os.path.exists(excel_path):
         logger.info("Found excel history file, loading it.")
-        df_hist_pl_tracks = pd.read_excel(excel_path)
-        return df_hist_pl_tracks
+        return pd.read_excel(excel_path)
 
     raise ValueError(
         f"File does not exist at the expected path: {file_path}. "

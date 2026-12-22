@@ -2,6 +2,7 @@
 
 import json
 import logging
+import os
 
 from google.cloud import storage
 from google.oauth2 import service_account
@@ -25,9 +26,7 @@ def get_gcp_client_info() -> storage.Client:
         service_account_info
     )
 
-    storage_client = storage.Client(project=PROJECT_ID, credentials=storage_credentials)
-
-    return storage_client
+    return storage.Client(project=PROJECT_ID, credentials=storage_credentials)
 
 
 def get_gcs_blob(file_name: str, bucket_folder: str = "") -> storage.Blob:
@@ -44,9 +43,7 @@ def get_gcs_blob(file_name: str, bucket_folder: str = "") -> storage.Blob:
     """
     bucket = get_gcp_client_info().bucket(BUCKET_NAME)
     destination_blob_name = bucket_folder + file_name
-    blob = bucket.blob(destination_blob_name)
-
-    return blob
+    return bucket.blob(destination_blob_name)
 
 
 def download_file_to_gcs(
@@ -63,7 +60,10 @@ def download_file_to_gcs(
         timeout: Request timeout in seconds
     """
     blob = get_gcs_blob(file_name=file_name, bucket_folder=gcs_folder)
-    blob.download_to_filename(filename=local_folder + file_name, timeout=timeout)
+    # A failed download deletes its target, so never download onto the local copy
+    tmp_path = f"{local_folder}{file_name}.download"
+    blob.download_to_filename(filename=tmp_path, timeout=timeout)
+    os.replace(tmp_path, local_folder + file_name)
 
     logger.info(
         f"Done downloading file {file_name} from blob {BUCKET_NAME + '/' + gcs_folder}"

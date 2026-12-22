@@ -27,6 +27,8 @@ STOP_SCORE = 0.95  # stop querying: same version, same length
 MIN_ARTIST = 0.75
 MIN_TITLE = 0.8
 NOT_FOUND_RETRY_DAYS = 3
+# Beatport exclusives reach Spotify within days: retry recent releases on every run
+RECENT_RELEASE_DAYS = 30
 
 SearchFn = Callable[[str], list[dict[str, Any]]]
 
@@ -423,6 +425,17 @@ def track_key(track: BeatportTrack) -> str:
     return f"txt:{fold(artist)}|{fold(track.name)}|{fold(track.mix)}"
 
 
+def is_recent(track: BeatportTrack, now: datetime | None = None) -> bool:
+    """Whether the track came out in the last weeks, or is still to come out."""
+    released = pd.to_datetime(
+        track.released_date or track.published_date, errors="coerce", utc=True
+    )
+    if pd.isna(released):
+        return False
+    age = (now or datetime.now(tz=UTC)) - released
+    return bool(age < timedelta(days=RECENT_RELEASE_DAYS))
+
+
 class MatchCache:
     """Persistent Beatport -> Spotify match cache (parquet)."""
 
@@ -449,14 +462,19 @@ class MatchCache:
             self._rows = {r["key"]: r for r in df.to_dict("records")}
             logger.info(f"Loaded match cache with {len(self._rows):,} entries")
 
-    def get(self, key: str) -> dict[str, Any] | None:
-        """Return a usable cache entry, or None if absent or due for a retry."""
+    def get(self, key: str, recent: bool = False) -> dict[str, Any] | None:
+        """Return a usable cache entry, or None if absent or due for a retry.
+
+        Misses of ``recent`` releases are always due.
+        """
         with self._lock:
             row = self._rows.get(key)
         if row is None or row.get("matcher_version") != MATCHER_VERSION:
             return None
         if row["spotify_id"]:
             return row
+        if recent:
+            return None
         checked = pd.Timestamp(row["checked_at"]).to_pydatetime()
         fresh = datetime.now(tz=UTC) - checked < timedelta(days=NOT_FOUND_RETRY_DAYS)
         if fresh:
@@ -515,7 +533,7 @@ class Matcher:
     def match(self, track: BeatportTrack, use_cache: bool = True) -> MatchResult:
         """Return the best accepted Spotify match for ``track`` (or a miss)."""
         key = track_key(track)
-        if use_cache and (row := self.cache.get(key)):
+        if use_cache and (row := self.cache.get(key, is_recent(track))):
             return MatchResult(
                 track,
                 row["spotify_id"] or None,

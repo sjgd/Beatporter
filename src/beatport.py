@@ -47,6 +47,8 @@ HTTP_MAX_CONSECUTIVE_FAILURES = 3
 # Charts listing is capped at 100 per page; ~450 charts are published per week.
 CHARTS_PER_PAGE = 100
 CHARTS_MAX_PAGES = 12
+# Read label pages this far back, for exclusives that were not on Spotify last time
+LABEL_LOOKBACK_DAYS = 30
 
 _NEXT_DATA_RE = re.compile(
     r'<script[^>]*id="__NEXT_DATA__"[^>]*>(.*?)</script>', re.DOTALL
@@ -1015,7 +1017,7 @@ def get_label_tracks(
         label: label name.
         label_bp_url_code: label url code.
         overwrite: If True, reload all tracks; otherwise, stop once the date
-                     of the last playlist refresh is reached.
+                     of the last playlist refresh, minus the lookback, is reached.
         silent: If True, suppress logging messages.
 
     Returns:
@@ -1034,6 +1036,8 @@ def get_label_tracks(
 
     label_tracks: list[BeatportTrack] = []
     last_update = _get_label_last_update(label, max_page_number)
+    if last_update != datetime.min:
+        last_update -= timedelta(days=LABEL_LOOKBACK_DAYS)
 
     # Parse label pages
     for i in range(1, max_page_number + 1):

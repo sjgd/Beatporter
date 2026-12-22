@@ -1,5 +1,6 @@
 """Offline tests for the Beatport -> Spotify matcher."""
 
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -297,3 +298,15 @@ def test_lengths_survive_the_cache(tmp_path: Path) -> None:
     assert again.method == "cache"
     assert first.matched_on == again.matched_on
     assert first.matched_on.endswith("5:20 -> 4:10")
+
+
+def test_recent_misses_are_retried_every_run() -> None:
+    """A Beatport exclusive is searched again on the next run, an old miss is not."""
+    today = datetime.now(tz=UTC)
+    for days, expected in ((5, "search"), (200, "cache")):
+        track = bp("Lights", "Original Mix", ["Somebody"], bp_id=1)
+        track.released_date = f"{today - timedelta(days=days):%Y-%m-%d}"
+        cache = MatchCache(None)
+        assert Matcher(lambda _query: [], cache).match(track).spotify_id is None
+        later = Matcher(lambda _query: [sp("a", "Lights", ["Somebody"])], cache)
+        assert later.match(track).method == expected

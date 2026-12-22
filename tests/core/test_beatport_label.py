@@ -131,7 +131,7 @@ def test_get_label_tracks_stops_at_last_update(
                             "artists": [{"name": "Solardo"}],
                             "remixers": [],
                             "release": {"name": "EP 0", "label": {"name": "Sola"}},
-                            "new_release_date": "2026-11-01",
+                            "new_release_date": "2026-10-01",
                             "length_ms": 210000,
                         },
                     ],

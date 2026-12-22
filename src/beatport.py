@@ -23,7 +23,7 @@ from selenium.webdriver.remote.webelement import WebElement
 from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.support.ui import WebDriverWait
 
-from src.config import genres, overwrite_label, silent_search
+from src.config import genres, overwrite_label, playlist_prefix, silent_search
 from src.history import HistoryStore
 from src.models import BeatportTrack
 from src.spotify_utils import get_playlist_id
@@ -991,8 +991,6 @@ def _get_label_max_pages(tracks_data: dict[str, Any], per_page: int = 50) -> int
 
 def _get_label_last_update(label: str, max_page_number: int) -> datetime:
     """Last time tracks were added to the label playlist (naive UTC), from history."""
-    from src.config import playlist_prefix
-
     playlist_id = get_playlist_id(f"{playlist_prefix}{label}")
     last_update = HistoryStore.get().last_added(playlist_id) if playlist_id else None
     if last_update is None:

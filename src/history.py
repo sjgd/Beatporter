@@ -11,6 +11,10 @@ from typing import Any, ClassVar
 
 import pandas as pd
 
+from src.config import ROOT_PATH
+from src.matching import song_signature
+from src.utils import FILE_NAME_HIST
+
 logger = logging.getLogger("history")
 
 HIST_COLUMNS = [
@@ -61,9 +65,6 @@ class HistoryStore:
     def get(cls) -> HistoryStore:
         """Return the shared store, loading it on first use."""
         if cls._instance is None:
-            from src.config import ROOT_PATH
-            from src.utils import FILE_NAME_HIST
-
             data = Path(ROOT_PATH) / "data"
             cls._instance = cls(data / FILE_NAME_HIST, data / "playlist_snapshots.json")
         return cls._instance
@@ -182,8 +183,6 @@ class HistoryStore:
 
     def set_track_label(self, track_id: str, label: str) -> None:
         """Remember the song signature of a Spotify track ("Artists - Name")."""
-        from src.matching import song_signature
-
         signature = song_signature(label)
         with self._lock:
             if self._track_keys.get(track_id) != signature:

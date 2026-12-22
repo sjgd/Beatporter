@@ -141,6 +141,13 @@ class RunReport:
             target = "" if a.spotify_label == a.source else f" -> {a.spotify_label}"
             self._write(f"      + {a.source}{target}{how}\n")
 
+    def record_created(self, playlist: str, config_line: str = "") -> None:
+        """Write that ``playlist`` is new, with the line to paste in the config."""
+        self._write("\n")
+        self._line(f"[{playlist}] {'would create' if self.dry_run else 'NEW PLAYLIST'}")
+        if config_line:
+            self._write(f"      {config_line}\n")
+
     def record_failure(self, what: str, error: object) -> None:
         """Remember and print a failed job."""
         msg = f"{what}: {str(error).splitlines()[0] if str(error) else type(error)}"

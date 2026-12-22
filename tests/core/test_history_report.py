@@ -4,7 +4,10 @@ from datetime import datetime
 from pathlib import Path
 
 import pandas as pd
+import pytest
 
+from src import spotify_utils
+from src.config import playlist_prefix
 from src.history import HIST_COLUMNS, HistoryStore
 from src.matching import MatchResult
 from src.models import BeatportTrack
@@ -80,6 +83,22 @@ def test_report_feed_lines(tmp_path: Path) -> None:
     assert "Kormak - Mumble (Extended Mix)" in summary
 
 
+def test_new_playlist_is_in_the_feed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A created playlist is reported with the line to paste in the config."""
+    feed = tmp_path / "feed.log"
+    RunReport.start(feed, ["charts"], dry_run=False, retention_days=14)
+    monkeypatch.setattr(spotify_utils, "get_playlist_id", lambda _: None)
+    monkeypatch.setattr(spotify_utils, "create_playlist", lambda _: "id1")
+    name = f"{playlist_prefix}Weekend Picks 51 (2026)"
+    uri = "weekend-picks-2026-week-51/912197"
+    spotify_utils.ensure_playlist(name, context=uri)
+    text = feed.read_text()
+    assert f"[{name}] NEW PLAYLIST\n" in text
+    assert f'      "Weekend Picks 51 (2026)": "{uri}",\n' in text
+
+
 def test_snapshots_dropped_when_history_is_older(tmp_path: Path) -> None:
     """Snapshots saved with a bigger history are not trusted."""
     store = _store(tmp_path)
@@ -93,8 +112,6 @@ def test_snapshots_dropped_when_history_is_older(tmp_path: Path) -> None:
 
 def test_flush_refuses_to_shrink_history(tmp_path: Path) -> None:
     """A flush never writes fewer rows than were loaded."""
-    import pytest
-
     store = _store(tmp_path)
     store._min_rows = 5  # as if the loaded history had 5 rows
     store.add({"id": "p2", "name": "P2"}, "t3", "C")
@@ -104,16 +121,14 @@ def test_flush_refuses_to_shrink_history(tmp_path: Path) -> None:
 
 def test_same_song_other_copy_is_detected(tmp_path: Path) -> None:
     """A radio edit in the playlist blocks the extended mix; a remix is new."""
-    from src.spotify_utils import _same_song_present
-
     store = _store(tmp_path)
     store.set_track_label("t1", "Beave - 1997 - Radio Edit")
     assert store.has_all_keys("p1")
     index = store.song_index("p1")
-    assert _same_song_present(index, "Beave - 1997 - Extended Mix")
-    assert _same_song_present(index, "Other Artist, Beave - 1997")
-    assert not _same_song_present(index, "Beave - 1997 - Bob Remix")
-    assert not _same_song_present(index, "Someone Else - 1997")
+    assert spotify_utils._same_song_present(index, "Beave - 1997 - Extended Mix")
+    assert spotify_utils._same_song_present(index, "Other Artist, Beave - 1997")
+    assert not spotify_utils._same_song_present(index, "Beave - 1997 - Bob Remix")
+    assert not spotify_utils._same_song_present(index, "Someone Else - 1997")
     store.flush()
     reloaded = HistoryStore(tmp_path / "hist.parquet", tmp_path / "snap.json")
     assert reloaded.has_all_keys("p1")

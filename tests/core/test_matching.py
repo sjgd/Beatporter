@@ -9,6 +9,7 @@ import pytest
 from src.matching import (
     MatchCache,
     Matcher,
+    SearchError,
     clean_artist,
     mix_class,
     score_candidate,
@@ -189,7 +190,6 @@ def test_miss_is_cached_and_persisted(tmp_path: Path) -> None:
 
 def test_search_error_not_cached() -> None:
     """A failed search is reported as an error and not cached as a miss."""
-    from src.matching import SearchError
 
     def failing(_query: str) -> list[dict[str, Any]]:
         raise SearchError("429")

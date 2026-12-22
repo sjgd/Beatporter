@@ -21,6 +21,7 @@ from src.config import (
     digging_mode,
     folder_path,
     playlist_description,
+    playlist_prefix,
     redirect_uri,
     scope,
     username,
@@ -28,6 +29,7 @@ from src.config import (
 from src.configure_logging import configure_logging
 from src.history import HistoryStore
 from src.matching import SEARCH_LIMIT, SearchError, song_signature
+from src.run_report import RunReport
 
 configure_logging()
 logger = logging.getLogger("spotify_utils")
@@ -197,13 +199,14 @@ def ensure_playlist(playlist_name: str, context: str = "") -> dict[str, Any]:
             f'[!] Playlist "{playlist_name}"{suffix} does not exist, creating it.'
         )
         playlist_id = create_playlist(playlist_name)
+        title = playlist_name.removeprefix(playlist_prefix)
+        config_line = f'"{title}": "{context}",' if context else ""
+        RunReport.get().record_created(playlist_name, config_line)
     return {"name": playlist_name, "id": playlist_id}
 
 
 def find_playlist_chart_label(playlist_name: str) -> dict[str, Any]:
     """Find a prefixed chart/label playlist, creating it if it doesn't exist."""
-    from src.config import playlist_prefix
-
     return ensure_playlist(f"{playlist_prefix}{playlist_name}")
 
 
@@ -488,8 +491,6 @@ def remove_playlist_duplicates(
 
 def dedup_playlists(playlist_names: list[str]) -> None:
     """Remove duplicate tracks from the given (unprefixed) playlists."""
-    from src.config import playlist_prefix
-
     logger.info("Deduplicating playlists...")
     for playlist_name in sorted(set(playlist_names)):
         prefixed_playlist_name = f"{playlist_prefix}{playlist_name}"

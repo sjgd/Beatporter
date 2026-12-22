@@ -116,7 +116,7 @@ genres = {
 # Charts on Beatport ("Arbitrary name": "URL path for genre, without chart ID")
 charts = {
     "Kalambo Bontan": "kalambo",
-    "Weekend Picks %U (%Y)": "weekend-picks-%U",
+    "Weekend Picks %V (%G)": "weekend-picks-%G-week-%-V",
 }
 
 # Labels on Beatport ("Arbitrary name": "URL path for genre, with chart ID")

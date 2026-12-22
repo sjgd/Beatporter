@@ -2,6 +2,7 @@
 
 import json
 import logging
+import os
 
 from google.cloud import storage
 from google.oauth2 import service_account
@@ -63,7 +64,10 @@ def download_file_to_gcs(
         timeout: Request timeout in seconds
     """
     blob = get_gcs_blob(file_name=file_name, bucket_folder=gcs_folder)
-    blob.download_to_filename(filename=local_folder + file_name, timeout=timeout)
+    # A failed download deletes its target, so never download onto the local copy
+    tmp_path = f"{local_folder}{file_name}.download"
+    blob.download_to_filename(filename=tmp_path, timeout=timeout)
+    os.replace(tmp_path, local_folder + file_name)
 
     logger.info(
         f"Done downloading file {file_name} from blob {BUCKET_NAME + '/' + gcs_folder}"

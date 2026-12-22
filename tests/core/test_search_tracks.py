@@ -6,7 +6,7 @@ from datetime import datetime
 
 from src.config import ROOT_PATH
 from src.models import BeatportTrack
-from src.spotify_search import search_for_track_v4, search_track_function
+from src.spotify_search import search_track_function
 
 logger = logging.getLogger("test_search_tracks")
 
@@ -42,7 +42,7 @@ def test_track_blondish() -> None:
         "duration_ms": 395040,
     }
     track_search = BeatportTrack(**track_search)
-    track_id = search_track_function(track_search, silent=True)
+    track_id = search_track_function(track_search, use_cache=False)
     logger.info(track_search)
     assert track_id == "4u3XiAwJ2U9Kxgy57gcAPB"
 
@@ -63,7 +63,7 @@ def test_track_toma() -> None:
         "duration_ms": 323720,
     }
     track_search = BeatportTrack(**track_search)
-    track_id = search_track_function(track_search)
+    track_id = search_track_function(track_search, use_cache=False)
     logger.info(track_search)
     assert track_id == "3plaSBlILmcUoVBAHDca5c"
 
@@ -84,7 +84,7 @@ def test_track_10() -> None:
         "duration_ms": 397755,
     }
     track_search = BeatportTrack(**track_search)
-    track_id = search_track_function(track_search)
+    track_id = search_track_function(track_search, use_cache=False)
     logger.info(track_search)
     assert track_id == "3jqEqTgf4gxvJfDsvRcOlC"
 
@@ -105,11 +105,12 @@ def test_track_mumble() -> None:
         "duration_ms": 397500,
     }
     track_search = BeatportTrack(**track_search)
-    track_id = search_track_function(track_search)
+    track_id = search_track_function(track_search, use_cache=False)
     logger.info(track_search)
     # Or could be 7gznOBAlfJYgOBGdMM3Pas also
     # Org 5I3iJRM1eSpg2QNg4kc35c
-    assert track_id == "7gznOBAlfJYgOBGdMM3Pas"
+    # Spotify lists the same single several times
+    assert track_id in {"7gznOBAlfJYgOBGdMM3Pas", "0pcXEcjE0NuPvGT18SEBoo"}
 
 
 def test_track_so_bad() -> None:
@@ -128,7 +129,7 @@ def test_track_so_bad() -> None:
         "duration_ms": 364651,
     }
     track_search = BeatportTrack(**track_search)
-    track_id = search_track_function(track_search)
+    track_id = search_track_function(track_search, use_cache=False)
     logger.info(track_search)
     assert track_id == "490QKNw0N4EItGZJPt0tqm"
 
@@ -149,7 +150,7 @@ def test_track_eelke() -> None:
         "duration_ms": 416553,
     }
     track_search = BeatportTrack(**track_search)
-    track_id = search_track_function(track_search)
+    track_id = search_track_function(track_search, use_cache=False)
     logger.info(track_search)
     # Could also be "46nC3sh5ujmckoYZPUVmDc" or "4zC9MjbIIHJoBpny7Sh35s"
     # Org 4zC9MjbIIHJoBpny7Sh35s
@@ -172,7 +173,7 @@ def test_track_paul() -> None:
         "duration_ms": 374452,
     }
     track_search = BeatportTrack(**track_search)
-    track_id = search_track_function(track_search)
+    track_id = search_track_function(track_search, use_cache=False)
     logger.info(track_search)
     assert track_id is None
 
@@ -193,7 +194,7 @@ def test_track_glances() -> None:
         "duration_ms": 355555,
     }
     track_search = BeatportTrack(**track_search)
-    track_id = search_track_function(track_search)
+    track_id = search_track_function(track_search, use_cache=False)
     logger.info(track_search)
     assert track_id == "1rlmw9jPyDnYv9lnYKI1IO"
 
@@ -214,7 +215,7 @@ def test_track_skantia() -> None:
         "duration_ms": 252558,
     }
     track_search = BeatportTrack(**track_search)
-    track_id = search_track_function(track_search)
+    track_id = search_track_function(track_search, use_cache=False)
     logger.info(track_search)
     assert track_id == "3FXk5VM9d9ix0Xem3KSywt"
 
@@ -236,7 +237,7 @@ def test_track_kolter() -> None:
         "key": "Db Major",
     }
     track_search = BeatportTrack(**track_search)
-    track_id = search_track_function(track_search)
+    track_id = search_track_function(track_search, use_cache=False)
     logger.info(track_search)
 
     assert track_id == "1Q8WZ2aN87ld2vcb9UmrTB"
@@ -259,7 +260,7 @@ def test_9oases_extended_remix() -> None:
         "key": "Bb Minor",
     }
     track_search = BeatportTrack(**track_search)
-    track_id = search_for_track_v4(track_search)
+    track_id = search_track_function(track_search, use_cache=False)
     logger.info(track_search)
 
     assert track_id == "74HzDkCaSgCIeAPi06uxAv"

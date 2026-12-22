@@ -12,7 +12,7 @@ dependencies = [
     "pandas>=2.0.3,<3.0.0",
     "requests<3.0.0,>=2.31.0",
     "bs4<1.0.0,>=0.0.1",
-    "spotipy<3.0.0,>=2.23.0",
+    "spotipy>=2.26.0,<3.0.0",
     "openpyxl<4.0.0,>=3.1.2",
     "coloredlogs<16.0.0,>=15.0.1",
     "pytest>=8.3.4,<9.0.0",
@@ -28,6 +28,7 @@ dependencies = [
     "setuptools>=82.0.1",
     "google-api-python-client>=2.196.0",
     "google-auth-oauthlib>=1.4.0",
+    "curl-cffi>=0.11",
 ]
 
 [dependency-groups]

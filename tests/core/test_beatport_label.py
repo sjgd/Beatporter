@@ -3,7 +3,6 @@
 from datetime import datetime
 from unittest.mock import MagicMock, patch
 
-import pandas as pd
 import pytest
 
 from src.beatport import (
@@ -97,21 +96,17 @@ def test_extract_label_tracks_data() -> None:
     assert len(data["results"]) == 2
 
 
-@patch("src.beatport.load_hist_file")
-@patch("src.beatport.update_hist_pl_tracks")
-@patch("src.beatport.find_playlist_chart_label")
+@patch("src.beatport.HistoryStore")
+@patch("src.beatport.get_playlist_id")
 @patch("src.beatport.get_beatport_page_script_queries")
 def test_get_label_tracks_stops_at_last_update(
     mock_queries: MagicMock,
-    mock_find_pl: MagicMock,
-    mock_update_hist: MagicMock,
-    mock_load_hist: MagicMock,
+    mock_get_pl_id: MagicMock,
+    mock_store: MagicMock,
 ) -> None:
     """Verify get_label_tracks paginates with count and stops at last_update."""
-    mock_find_pl.return_value = {"id": "pl_123"}
-    mock_load_hist.return_value = pd.DataFrame(
-        {"datetime_added": [datetime(2026, 11, 10)]}
-    )
+    mock_get_pl_id.return_value = "pl_123"
+    mock_store.get.return_value.last_added.return_value = datetime(2026, 11, 10)
 
     page1 = [
         {"queryKey": ["label-63883"], "state": {"data": {"id": 63883}}},
@@ -149,4 +144,4 @@ def test_get_label_tracks_stops_at_last_update(
     tracks = get_label_tracks("Sola Releases", "sola/63883", overwrite=False, silent=True)
     assert len(tracks) == 2
     assert [t.name for t in tracks] == ["Old Track", "New Track"]
-    mock_update_hist.assert_called_once()
+    mock_store.get.return_value.last_added.assert_called_once_with("pl_123")

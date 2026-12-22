@@ -397,7 +397,6 @@ def back_up_spotify_playlist(playlist_name: str, org_playlist_id: str) -> list[s
     Returns:
         Labels ("Artist - Name") of the tracks added.
     """
-    logger.info(f"Backing up playlist {playlist_name}...")
     fields = "items(track(id,name,artists(name))),next"
     tracks: list[tuple[str, str, str | None]] = []
     for item in get_all_tracks_in_playlist(org_playlist_id, fields=fields):
@@ -494,6 +493,8 @@ def dedup_playlists(playlist_names: list[str]) -> None:
     logger.info("Deduplicating playlists...")
     for playlist_name in sorted(set(playlist_names)):
         prefixed_playlist_name = f"{playlist_prefix}{playlist_name}"
+        logger.info(" ")
+        logger.info(f"Deduplicating playlist : ***** {prefixed_playlist_name} *****")
         playlist_id = get_playlist_id(prefixed_playlist_name)
         if not playlist_id:
             logger.info(f"Playlist '{prefixed_playlist_name}' not found, skipping.")

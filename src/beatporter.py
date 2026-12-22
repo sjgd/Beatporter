@@ -218,6 +218,7 @@ def _handle_backups() -> None:
     """Copy the new tracks of each followed playlist to its backup."""
     report = RunReport.get()
     for playlist_name, org_playlist_id in spotify_bkp.items():
+        logger.info(" ")
         logger.info(f"Backing up playlist : ***** {playlist_name} *****")
         try:
             added = back_up_spotify_playlist(playlist_name, org_playlist_id)

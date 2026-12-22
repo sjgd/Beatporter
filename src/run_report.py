@@ -133,6 +133,7 @@ class RunReport:
             return
         self.added[playlist] += len(added)
         verb = "would add" if self.dry_run else "added"
+        self._write("\n")
         self._line(f"[{playlist}] {verb} {len(added)}")
         for a in added:
             doubt = " ?" if a.low_confidence else ""
@@ -175,5 +176,5 @@ class RunReport:
             lines.append("Failures:")
             lines.extend(f"  ! {f}" for f in self.failures)
         summary = "\n".join(lines)
-        self._write(summary + "\n")
+        self._write("\n" + summary + "\n")
         return summary

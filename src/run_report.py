@@ -1,4 +1,4 @@
-"""Human-readable run feed: one line per added or missed track, oldest run first.
+"""Readable run feed: one line per added or missed track, oldest run first.
 
 The feed is append-only so it can be followed live (``tail -f``); runs older than
 the retention window are dropped from the top at the start of each run.

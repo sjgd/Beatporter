@@ -46,7 +46,7 @@ def test_track_blondish() -> None:
     track_search = BeatportTrack(**track_search)
     track_id = search_track_function(track_search, use_cache=False)
     logger.info(track_search)
-    assert track_id == "4u3XiAwJ2U9Kxgy57gcAPB"
+    assert track_id is None  # Spotify only has a 3:30 cut of 6:35
 
 
 def test_track_toma() -> None:
@@ -109,10 +109,7 @@ def test_track_mumble() -> None:
     track_search = BeatportTrack(**track_search)
     track_id = search_track_function(track_search, use_cache=False)
     logger.info(track_search)
-    # Or could be 7gznOBAlfJYgOBGdMM3Pas also
-    # Org 5I3iJRM1eSpg2QNg4kc35c
-    # Spotify lists the same single several times
-    assert track_id in {"7gznOBAlfJYgOBGdMM3Pas", "0pcXEcjE0NuPvGT18SEBoo"}
+    assert track_id is None  # Spotify only has a 3:34 cut of 6:37
 
 
 def test_track_so_bad() -> None:
@@ -242,11 +239,11 @@ def test_track_kolter() -> None:
     track_id = search_track_function(track_search, use_cache=False)
     logger.info(track_search)
 
-    assert track_id == "1Q8WZ2aN87ld2vcb9UmrTB"
+    assert track_id is None  # Spotify only has a 3:41 cut of 6:14
 
 
 def test_9oases_extended_remix() -> None:
-    """Spotify only has a 2:36 cut of this 5:17 remix: under half, so no match."""
+    """Spotify only has a 2:36 cut of this 5:17 remix: too short, so no match."""
     track_search = {
         "name": "Tremble (ft. Kim English)",
         "mix": "9OASES Extended Remix",
@@ -279,10 +276,10 @@ def test_9oases_extended_remix() -> None:
             374032,
             "6UX4Asr5w2q3RVwYTF0wC1",
         ),
-        # Spotify only has the short version
-        ("Jumpin'", "Extended", ["CID", "Westend"], 304761, "01VjC3TYrAmpiJlxVowW24"),
-        # Country suffix, and a "Vocal Mix" to avoid
-        ("Set U Free", "Extended Mix", ["GUZ (NL)"], 263040, "0m69QNuZVZDXhGHBGK1mQA"),
+        # Spotify only has a 2:35 cut of 5:05
+        ("Jumpin'", "Extended", ["CID", "Westend"], 304761, None),
+        # Spotify only has a 2:35 cut of 4:23, and a "Vocal Mix" to avoid
+        ("Set U Free", "Extended Mix", ["GUZ (NL)"], 263040, None),
         # Apostrophe in the title
         (
             "Don't Touch The Pool",
@@ -302,7 +299,7 @@ def test_9oases_extended_remix() -> None:
     ],
 )
 def test_known_issues(
-    name: str, mix: str, artists: list[str], duration_ms: int, expected: str
+    name: str, mix: str, artists: list[str], duration_ms: int, expected: str | None
 ) -> None:
     """Tracks that used to be missed or matched to the wrong version."""
     track = BeatportTrack(

@@ -19,7 +19,7 @@ from src.models import BeatportTrack
 
 logger = logging.getLogger("matching")
 
-MATCHER_VERSION = 5
+MATCHER_VERSION = 6
 SEARCH_LIMIT = 10  # Spotify search max since Feb 2026
 ACCEPT_SCORE = 0.70
 CONFIDENT_SCORE = 0.85
@@ -225,7 +225,7 @@ def artist_score(bp_artists: list[str], sp_artists: list[str]) -> float:
 
 
 # Shortest acceptable Spotify version, as a share of the Beatport length
-MIN_LENGTH_RATIO = 0.5
+MIN_LENGTH_RATIO = 0.65
 _OTHER_VERSION = 0.5  # another named version: never enough alone
 
 

@@ -124,7 +124,7 @@ def test_remix_never_matches_original_edit() -> None:
 def test_extended_remix_matches_shorter_remix() -> None:
     """An extended remix may match the shorter Spotify edit of the same remix."""
     track = bp("Tremble", "9OASES Extended Remix", ["Yolanda Be Cool"], ms=360000)
-    item = sp("x", "Tremble - 9OASES Remix", ["Yolanda Be Cool", "9OASES"], 200000)
+    item = sp("x", "Tremble - 9OASES Remix", ["Yolanda Be Cool", "9OASES"], 240000)
     assert score_candidate(track, item).accepted
 
 
@@ -138,7 +138,7 @@ def test_wrong_artist_rejected() -> None:
 def test_extended_mix_matches_radio_edit() -> None:
     """An extended/original mix may match the shorter Spotify single."""
     track = bp("Mumble", "Extended Mix", ["Kormak"], ms=397500)
-    cand = score_candidate(track, sp("x", "Mumble", ["Kormak"], 214000))
+    cand = score_candidate(track, sp("x", "Mumble", ["Kormak"], 265000))
     assert cand.accepted
 
 
@@ -278,10 +278,10 @@ def test_version_moved_into_the_title() -> None:
 
 
 def test_much_shorter_version_rejected() -> None:
-    """Under half the Beatport length is rejected (2:35 for 5:20), above is not."""
+    """Under 65% of the Beatport length is rejected, just above is not."""
     track = bp("The Party", "Extended Mix", ["Butters"], ms=320000)
-    short = score_candidate(track, sp("a", "The Party", ["Butters"], ms=155000))
-    close = score_candidate(track, sp("b", "The Party", ["Butters"], ms=165000))
+    short = score_candidate(track, sp("a", "The Party", ["Butters"], ms=205000))
+    close = score_candidate(track, sp("b", "The Party", ["Butters"], ms=211000))
     assert not short.accepted
     assert close.accepted
 

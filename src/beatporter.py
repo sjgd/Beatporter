@@ -139,6 +139,9 @@ def _build_jobs(jobs: list[str]) -> list[dict[str, Any]]:
     if "charts" in jobs:
         for chart, code in charts.items():
             name, code = parse_chart_url_datetime(chart), parse_chart_url_datetime(code)
+            if name != chart and name in charts:
+                logger.info(f"{name} already has its own config line, skipping {chart}")
+                continue
             queue_.append({"type": "chart", "name": name, "code": code})
     if "genres" in jobs:
         queue_.extend({"type": "genre", "name": genre} for genre in genres)

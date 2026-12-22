@@ -117,6 +117,21 @@ def spotify_auth() -> spotipy.Spotify:
     return SpotifyClient.get_instance()
 
 
+def _slim_track(item: dict) -> dict:
+    """Keep only the fields the matcher reads.
+
+    Results stay in memory for the whole run, and a full one weighs about 25 KB.
+    """
+    album = item.get("album") or {}
+    return {
+        "id": item["id"],
+        "name": item.get("name", ""),
+        "duration_ms": item.get("duration_ms", 0),
+        "artists": [{"name": a["name"]} for a in item.get("artists", [])],
+        "album": {"name": album.get("name", ""), "album_type": album.get("album_type")},
+    }
+
+
 def search_tracks(query: str) -> list[dict]:
     """Run one Spotify track search and return the result items.
 
@@ -133,7 +148,7 @@ def search_tracks(query: str) -> list[dict]:
     except requests.exceptions.RequestException as e:
         raise SearchError(str(e)) from e
     items = ((result or {}).get("tracks") or {}).get("items") or []
-    return [item for item in items if item and item.get("id")]
+    return [_slim_track(item) for item in items if item and item.get("id")]
 
 
 def get_all_playlists() -> list:

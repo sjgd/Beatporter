@@ -14,6 +14,7 @@ from src.matching import (
     strip_feat,
 )
 from src.models import BeatportTrack
+from src.spotify_utils import _slim_track
 
 
 def bp(name: str, mix: str, artists: list[str], ms: int = 360000, **kw) -> BeatportTrack:
@@ -240,3 +241,14 @@ def test_mix_repeated_in_name_and_bare_country_suffix() -> None:
     """A mix repeated in the name and a bare country suffix still match."""
     track = bp("Paradise (Extended)", "Extended", ["SOSA UK"])
     assert score_candidate(track, sp("a", "Paradise", ["Sosa"])).accepted
+
+
+def test_slim_track_scores_the_same() -> None:
+    """Dropping unused Spotify fields does not change the score."""
+    track = bp("Lights", "Extended Mix", ["Somebody"])
+    full = sp("a", "Lights - Extended Mix", ["Somebody"], album_type="compilation")
+    full["available_markets"] = full["album"]["available_markets"] = ["FR", "DE"]
+    slim = _slim_track(full)
+    assert "available_markets" not in slim
+    assert "available_markets" not in slim["album"]
+    assert score_candidate(track, slim).score == score_candidate(track, full).score

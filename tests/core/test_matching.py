@@ -122,7 +122,7 @@ def test_remix_never_matches_original_edit() -> None:
 def test_extended_remix_matches_shorter_remix() -> None:
     """An extended remix may match the shorter Spotify edit of the same remix."""
     track = bp("Tremble", "9OASES Extended Remix", ["Yolanda Be Cool"], ms=360000)
-    item = sp("x", "Tremble - 9OASES Remix", ["Yolanda Be Cool", "9OASES"], 156587)
+    item = sp("x", "Tremble - 9OASES Remix", ["Yolanda Be Cool", "9OASES"], 200000)
     assert score_candidate(track, item).accepted
 
 
@@ -136,7 +136,7 @@ def test_wrong_artist_rejected() -> None:
 def test_extended_mix_matches_radio_edit() -> None:
     """An extended/original mix may match the shorter Spotify single."""
     track = bp("Mumble", "Extended Mix", ["Kormak"], ms=397500)
-    cand = score_candidate(track, sp("x", "Mumble", ["Kormak"], 180000))
+    cand = score_candidate(track, sp("x", "Mumble", ["Kormak"], 214000))
     assert cand.accepted
 
 
@@ -257,3 +257,43 @@ def test_slim_track_scores_the_same() -> None:
     assert "available_markets" not in slim
     assert "available_markets" not in slim["album"]
     assert score_candidate(track, slim).score == score_candidate(track, full).score
+
+
+def test_lowercase_country_suffix_is_dropped() -> None:
+    """Beatport also writes the country in lowercase: "Butters (uk)"."""
+    assert clean_artist("Butters (uk)") == "Butters"
+    track = bp("The Party", "Extended Mix", ["Butters (uk)"], ms=320000)
+    match = score_candidate(track, sp("a", "The Party", ["Butters"], ms=250000))
+    assert match.score >= 0.85
+
+
+def test_version_moved_into_the_title() -> None:
+    """The "2026 Mix" matches "In Silence 2026", still not the first release."""
+    track = bp("In Silence", "2026 Mix", ["Amelie Lens"], ms=304000)
+    new = sp("a", "In Silence 2026", ["Amelie Lens"], ms=304714)
+    old = sp("b", "In Silence", ["Amelie Lens"], ms=393000)
+    assert score_candidate(track, new).score >= 0.95
+    assert not score_candidate(track, old).accepted
+
+
+def test_much_shorter_version_rejected() -> None:
+    """Under half the Beatport length is rejected (2:35 for 5:20), above is not."""
+    track = bp("The Party", "Extended Mix", ["Butters"], ms=320000)
+    short = score_candidate(track, sp("a", "The Party", ["Butters"], ms=155000))
+    close = score_candidate(track, sp("b", "The Party", ["Butters"], ms=165000))
+    assert not short.accepted
+    assert close.accepted
+
+
+def test_lengths_survive_the_cache(tmp_path: Path) -> None:
+    """Both lengths are shown for a new match and for the same match once cached."""
+    path = tmp_path / "cache.parquet"
+    track = bp("The Party", "Extended Mix", ["Butters"], ms=320000, bp_id=1)
+    item = sp("a", "The Party", ["Butters"], ms=250000)
+    matcher = Matcher(lambda _query: [item], MatchCache(path))
+    first = matcher.match(track)
+    matcher.cache.save()
+    again = Matcher(lambda _query: [], MatchCache(path)).match(track)
+    assert again.method == "cache"
+    assert first.matched_on == again.matched_on
+    assert first.matched_on.endswith("5:20 -> 4:10")

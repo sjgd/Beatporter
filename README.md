@@ -81,12 +81,12 @@ Pass jobs to run only some of them: `charts`, `genres`, `labels`, `backups` (the
 
 1. **Beatport**: pages are fetched over HTTP (`curl_cffi`, Chrome fingerprint) and parsed from the page data. Selenium is only a fallback when Cloudflare blocks the HTTP request.
 2. **Matching** (`src/matching.py`): ISRC search first, then at most 3 text searches. Every candidate is scored on artist, title, mix (a remix only matches the same remixer) and duration. Below the threshold the track is reported as not found; there is no "most popular" fallback.
-3. **Caches**: `data/match_cache.parquet` stores Beatport id -> Spotify id. Misses are retried after 7 days. `data/playlist_snapshots.json` skips re-reading playlists that did not change since the last run.
+3. **Caches**: `data/match_cache.parquet` stores Beatport id -> Spotify id. Misses are retried after 3 days. `data/playlist_snapshots.json` skips re-reading playlists that did not change since the last run.
 4. **History**: loaded once, written after each playlist and synced to GCS once at the end.
 
 ## Following a run
 
-- `logs/beatporter-feed.log`: one line per added track with what it was matched on (`[isrc]`, or `[search 0.86]` with the score) and a summary per run (not found, low confidence `?`, failures, timings). Runs are appended, so `tail -f` follows the current run and older runs stay above it, oldest first, for 14 days.
+- `logs/beatporter-feed.log`: one line per added track with what it was matched on (`[isrc]`, or `[search 0.86]` with the score, then the Beatport and Spotify lengths) and a summary per run (not found, low confidence `?`, failures, timings). Runs are appended, so `tail -f` follows the current run and older runs stay above it, oldest first, for 14 days.
 - `logs/runtime-beatporter-warnings.log`: one line per playlist that got tracks, plus errors.
 - `logs/runtime-beatporter-debug.log`: details, including the best candidates for each miss.
 

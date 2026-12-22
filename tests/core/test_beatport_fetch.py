@@ -89,8 +89,8 @@ def _reset_fetch_state(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     ("name", "first_key"),
     [
         ("top100", "genre-11-top-100-tracks-per_page=100&hype=false"),
-        ("label", "label-495"),
-        ("chart", "track-911312"),
+        ("label", "label-4001"),
+        ("chart", "track-900001"),
         ("artist_charts", "artist-45"),
     ],
 )
@@ -129,7 +129,7 @@ def test_extract_next_data_queries_errors(html: str) -> None:
 
 
 def test_parse_tracks_fills_bp_id_and_isrc() -> None:
-    """Real page tracks get bp_id and an upper-case ISRC."""
+    """Page tracks get bp_id and an upper-case ISRC."""
     for name, index in (("top100", 0), ("label", 1), ("chart", 1)):
         raw = _find_tracks_results(extract_next_data_queries(_html(name)), index)
         tracks = parse_tracks(raw)
@@ -145,20 +145,20 @@ def test_parse_tracks_strips_and_normalises() -> None:
     raw = [
         {
             "id": "123",
-            "name": "  Deeper Love ",
+            "name": "  Made Up Track ",
             "mix_name": "Extended Mix ",
-            "isrc": " gbjaj2601819 ",
-            "artists": [{"name": "Solardo"}],
-            "release": {"name": "EP", "label": {"name": "Sola"}},
+            "isrc": " xxaaa2600001 ",
+            "artists": [{"name": "Made Up Artist"}],
+            "release": {"name": "EP", "label": {"name": "Made Up Label"}},
             "length_ms": 1000,
         },
         {"name": "No Id", "mix_name": None, "release": {}, "length_ms": 0},
     ]
     first, second = parse_tracks(raw)
     assert (first.name, first.mix, first.isrc, first.bp_id) == (
-        "Deeper Love",
+        "Made Up Track",
         "Extended Mix",
-        "GBJAJ2601819",
+        "XXAAA2600001",
         123,
     )
     assert (second.bp_id, second.isrc, second.mix) == (None, "", "")
@@ -207,14 +207,14 @@ def test_extract_chart_urls_from_listing() -> None:
     ids = [int(u.rsplit("/", 1)[1]) for u in urls]
     assert ids == sorted(ids, reverse=True)
     assert extract_chart_urls(queries, "weekend-picks-house-week-50") == [
-        "https://www.beatport.com/chart/weekend-picks-house-week-50/911748"
+        "https://www.beatport.com/chart/weekend-picks-house-week-50/900005"
     ]
     assert extract_chart_urls(extract_next_data_queries(_html("artist_charts"))) == []
 
 
 def test_chart_url_matches_whole_slug() -> None:
     """Week 5 must not match week 50."""
-    url = "https://www.beatport.com/chart/weekend-picks-2026-week-50/911312"
+    url = "https://www.beatport.com/chart/weekend-picks-2026-week-50/900001"
     assert _chart_url_matches(url, "weekend-picks-2026-week-50")
     assert not _chart_url_matches(url, "weekend-picks-2026-week-5")
     assert _chart_url_matches(url, "")
@@ -308,7 +308,7 @@ def test_scrape_charts_finds_weekend_picks_over_http() -> None:
     listing_pages = {
         1: _charts_query([(911400, "other"), (911390, "weekend-picks-2026-week-5")]),
         2: _charts_query(
-            [(911312, code), (911300, "weekend-picks-melodic-2026-week-50")]
+            [(900001, code), (911300, "weekend-picks-melodic-2026-week-50")]
         ),
     }
     calls: list[str] = []
@@ -327,7 +327,7 @@ def test_scrape_charts_finds_weekend_picks_over_http() -> None:
         urls = scrape_beatport_charts(
             "https://www.beatport.com/artist/beatport/45/charts", chart_bp_url_code=code
         )
-    assert urls == [f"https://www.beatport.com/chart/{code}/911312"]
+    assert urls == [f"https://www.beatport.com/chart/{code}/900001"]
     assert "publish_date=2026-12-06:2026-12-08" in calls[1]
     selenium.assert_not_called()
 

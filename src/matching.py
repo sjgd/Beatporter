@@ -19,14 +19,14 @@ from src.models import BeatportTrack
 
 logger = logging.getLogger("matching")
 
-MATCHER_VERSION = 4
+MATCHER_VERSION = 5
 SEARCH_LIMIT = 10  # Spotify search max since Feb 2026
 ACCEPT_SCORE = 0.70
 CONFIDENT_SCORE = 0.85
 STOP_SCORE = 0.95  # stop querying: same version, same length
 MIN_ARTIST = 0.75
 MIN_TITLE = 0.8
-NOT_FOUND_RETRY_DAYS = 7
+NOT_FOUND_RETRY_DAYS = 3
 
 SearchFn = Callable[[str], list[dict[str, Any]]]
 
@@ -36,7 +36,7 @@ _FEAT_RE = re.compile(
     re.IGNORECASE,
 )
 _ARTIST_SUFFIX_RE = re.compile(
-    r"\s*(?:\([A-Z]{2,3}\)|\s(?:UK|US|USA|DE|NL|IT|FR|BR|ES|AU|OZ|SA|ZA))\s*$"
+    r"\s*(?:\([A-Za-z]{2,3}\)|\s(?:UK|US|USA|DE|NL|IT|FR|BR|ES|AU|OZ|SA|ZA))\s*$"
 )
 # DJ mixes and radio shows: never the track itself
 _DJ_MIX_RE = re.compile(
@@ -222,6 +222,8 @@ def artist_score(bp_artists: list[str], sp_artists: list[str]) -> float:
     return max(similarity(a, b) for a in bp for b in sp)
 
 
+# Shortest acceptable Spotify version, as a share of the Beatport length
+MIN_LENGTH_RATIO = 0.5
 _OTHER_VERSION = 0.5  # another named version: never enough alone
 
 
@@ -252,8 +254,8 @@ def _duration_score(bp_ms: int, sp_ms: int, bp_mix: MixClass) -> float:
     """Score how close two durations are; a shorter edit is tolerated."""
     if not bp_ms or not sp_ms:
         return 1.0
-    if sp_ms < 0.35 * bp_ms:
-        return 0.6  # a snippet or intro, not a radio edit
+    if sp_ms < MIN_LENGTH_RATIO * bp_ms:
+        return 0.6  # too short to stand in for the full track: never accepted
     delta = abs(bp_ms - sp_ms)
     if delta <= 3000:
         return 1.0
@@ -318,6 +320,10 @@ def score_candidate(track: BeatportTrack, item: dict[str, Any]) -> Candidate:
         similarity(bp_title, name_only),
         similarity(strip_brackets(bp_title), strip_brackets(name_only)),
     )
+    if version := _version_name(bp_mix):
+        # Spotify may move the version into the title: "In Silence 2026"
+        words = [w for w in fold(bp_mix_text).split() if w in version]
+        title = max(title, similarity(f"{bp_title} {' '.join(words)}", name_only))
     mix = _mix_score(bp_mix, sp_mix, sp_artist_tokens)
     sp_ms = item.get("duration_ms", 0)
     duration = _duration_score(track.duration_ms, sp_ms, bp_mix)
@@ -375,6 +381,11 @@ def song_signature(label: str) -> tuple[str, frozenset[str]]:
     return key, artists
 
 
+def _clock(ms: int) -> str:
+    """Format a duration as minutes and seconds ("5:20")."""
+    return f"{ms // 60000}:{ms // 1000 % 60:02d}"
+
+
 @dataclass
 class MatchResult:
     """Outcome of matching one Beatport track."""
@@ -387,12 +398,16 @@ class MatchResult:
     queries: int = 0
     alternatives: list[str] = field(default_factory=list)
     cached_method: str = ""  # how a cached match was first found
+    spotify_ms: int = 0
 
     @property
     def matched_on(self) -> str:
-        """What the match relied on: "isrc", or "search" with its score."""
+        """How it was matched, then the Beatport and Spotify lengths."""
         method = self.cached_method or self.method
-        return f"search {self.score:.2f}" if method == "search" else method
+        how = f"search {self.score:.2f}" if method == "search" else method
+        if self.track.duration_ms and self.spotify_ms:
+            how += f", {_clock(self.track.duration_ms)} -> {_clock(self.spotify_ms)}"
+        return how
 
     @property
     def low_confidence(self) -> bool:
@@ -417,6 +432,7 @@ class MatchCache:
         "score",
         "method",
         "spotify_label",
+        "spotify_ms",
         "checked_at",
         "matcher_version",
     ]
@@ -428,7 +444,8 @@ class MatchCache:
         self._rows: dict[str, dict[str, Any]] = {}
         self._dirty = False
         if path and path.exists():
-            df = pd.read_parquet(path)
+            df = pd.read_parquet(path).reindex(columns=self.COLUMNS)
+            df["spotify_ms"] = df["spotify_ms"].fillna(0).astype(int)  # older files
             self._rows = {r["key"]: r for r in df.to_dict("records")}
             logger.info(f"Loaded match cache with {len(self._rows):,} entries")
 
@@ -457,6 +474,7 @@ class MatchCache:
                 "score": float(result.score),
                 "method": result.method,
                 "spotify_label": result.spotify_label,
+                "spotify_ms": result.spotify_ms,
                 "checked_at": datetime.now(tz=UTC),
                 "matcher_version": MATCHER_VERSION,
             }
@@ -505,6 +523,7 @@ class Matcher:
                 "cache",
                 row["spotify_label"],
                 cached_method=row["method"],
+                spotify_ms=int(row["spotify_ms"]),
             )
         try:
             result = self._match_uncached(track)
@@ -569,6 +588,7 @@ class Matcher:
             cand.label,
             self.n_searches - n_before,
             alternatives,
+            spotify_ms=cand.item.get("duration_ms", 0),
         )
 
 

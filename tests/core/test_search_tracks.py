@@ -5,6 +5,8 @@ import logging
 from datetime import datetime
 from typing import Any
 
+import pytest
+
 from src.config import ROOT_PATH
 from src.models import BeatportTrack
 from src.spotify_search import search_track_function
@@ -244,7 +246,7 @@ def test_track_kolter() -> None:
 
 
 def test_9oases_extended_remix() -> None:
-    """Test track 9OASES Extended Remix."""
+    """Spotify only has a 2:36 cut of this 5:17 remix: under half, so no match."""
     track_search = {
         "name": "Tremble (ft. Kim English)",
         "mix": "9OASES Extended Remix",
@@ -263,4 +265,54 @@ def test_9oases_extended_remix() -> None:
     track_id = search_track_function(track_search, use_cache=False)
     logger.info(track_search)
 
-    assert track_id == "74HzDkCaSgCIeAPi06uxAv"
+    assert track_id is None
+
+
+@pytest.mark.parametrize(
+    ("name", "mix", "artists", "duration_ms", "expected"),
+    [
+        # The full 6:14 version wins over three 3:33 copies
+        (
+            "The Shake",
+            "Extended Mix",
+            ["Ellis Moss"],
+            374032,
+            "6UX4Asr5w2q3RVwYTF0wC1",
+        ),
+        # Spotify only has the short version
+        ("Jumpin'", "Extended", ["CID", "Westend"], 304761, "01VjC3TYrAmpiJlxVowW24"),
+        # Country suffix, and a "Vocal Mix" to avoid
+        ("Set U Free", "Extended Mix", ["GUZ (NL)"], 263040, "0m69QNuZVZDXhGHBGK1mQA"),
+        # Apostrophe in the title
+        (
+            "Don't Touch The Pool",
+            "Original Mix",
+            ["FOVOS"],
+            227302,
+            "5rSrOQDF7rS88ggKV3tzN1",
+        ),
+        # Artist written "dillon nathaniel." on Spotify, and a 3:25 copy to avoid
+        (
+            "Don't Make Me",
+            "Original Mix",
+            ["Dillon Nathaniel"],
+            346666,
+            "0oaQWso2sSj8EVyFwOh1IF",
+        ),
+    ],
+)
+def test_known_issues(
+    name: str, mix: str, artists: list[str], duration_ms: int, expected: str
+) -> None:
+    """Tracks that used to be missed or matched to the wrong version."""
+    track = BeatportTrack(
+        name=name,
+        mix=mix,
+        artists=artists,
+        remixers=[],
+        release=name,
+        label="",
+        duration="",
+        duration_ms=duration_ms,
+    )
+    assert search_track_function(track, use_cache=False) == expected

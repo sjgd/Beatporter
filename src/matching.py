@@ -386,6 +386,13 @@ class MatchResult:
     spotify_label: str = ""
     queries: int = 0
     alternatives: list[str] = field(default_factory=list)
+    cached_method: str = ""  # how a cached match was first found
+
+    @property
+    def matched_on(self) -> str:
+        """What the match relied on: "isrc", or "search" with its score."""
+        method = self.cached_method or self.method
+        return f"search {self.score:.2f}" if method == "search" else method
 
     @property
     def low_confidence(self) -> bool:
@@ -497,6 +504,7 @@ class Matcher:
                 row["score"],
                 "cache",
                 row["spotify_label"],
+                cached_method=row["method"],
             )
         try:
             result = self._match_uncached(track)

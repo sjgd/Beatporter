@@ -86,7 +86,7 @@ Pass jobs to run only some of them: `charts`, `genres`, `labels`, `backups` (the
 
 ## Following a run
 
-- `logs/beatporter-feed.log`: one line per added track and a summary per run (not found, low confidence `?`, failures, timings). Runs are appended, so `tail -f` follows the current run and older runs stay above it, oldest first, for 14 days.
+- `logs/beatporter-feed.log`: one line per added track with what it was matched on (`[isrc]`, or `[search 0.86]` with the score) and a summary per run (not found, low confidence `?`, failures, timings). Runs are appended, so `tail -f` follows the current run and older runs stay above it, oldest first, for 14 days.
 - `logs/runtime-beatporter-warnings.log`: one line per playlist that got tracks, plus errors.
 - `logs/runtime-beatporter-debug.log`: details, including the best candidates for each miss.
 

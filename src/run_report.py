@@ -20,11 +20,6 @@ RUN_HEADER = "===== RUN "
 _HEADER_RE = re.compile(r"^===== RUN (\d{4}-\d{2}-\d{2} \d{2}:\d{2})")
 
 
-def _spotify_url(track_id: str) -> str:
-    """Web link of a Spotify track."""
-    return f"https://open.spotify.com/track/{track_id}"
-
-
 def trim_feed(path: Path, retention_days: int, now: datetime | None = None) -> None:
     """Drop whole runs that started more than ``retention_days`` ago."""
     if not path.exists():
@@ -52,6 +47,7 @@ class Added:
     spotify_id: str
     low_confidence: bool = False
     check_song: bool = True  # also skip if the same song is in under another id
+    matched_on: str = ""  # empty for backups and backfills, which are not matched
 
     @classmethod
     def from_match(cls, result: MatchResult) -> Added:
@@ -61,6 +57,7 @@ class Added:
             result.spotify_label,
             result.spotify_id or "",
             result.low_confidence,
+            matched_on=result.matched_on,
         )
 
 
@@ -127,7 +124,7 @@ class RunReport:
         elif result.low_confidence and result.method != "cache":
             self.low_confidence.append(
                 f"[{playlist}] {track_label(result.track)} -> {result.spotify_label} "
-                f"({result.score:.2f}) {_spotify_url(result.spotify_id or '')}"
+                f"[{result.matched_on}]"
             )
 
     def record_added(self, playlist: str, added: list[Added]) -> None:
@@ -138,11 +135,10 @@ class RunReport:
         verb = "would add" if self.dry_run else "added"
         self._line(f"[{playlist}] {verb} {len(added)}")
         for a in added:
-            flag = " ?" if a.low_confidence else ""
+            doubt = " ?" if a.low_confidence else ""
+            how = f" [{a.matched_on}{doubt}]" if a.matched_on else ""
             target = "" if a.spotify_label == a.source else f" -> {a.spotify_label}"
-            self._write(
-                f"      + {a.source}{target}{flag} {_spotify_url(a.spotify_id)}\n"
-            )
+            self._write(f"      + {a.source}{target}{how}\n")
 
     def record_failure(self, what: str, error: object) -> None:
         """Remember and print a failed job."""

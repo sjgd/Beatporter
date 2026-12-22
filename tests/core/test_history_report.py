@@ -76,7 +76,7 @@ def test_report_feed_lines(tmp_path: Path) -> None:
     summary = report.finish()
     text = feed.read_text()
     assert "[PL] added 1" in text
-    assert "https://open.spotify.com/track/id1" in text
+    assert "+ Kormak - Mumble\n" in text
     assert "Kormak - Mumble (Extended Mix)" in summary
 
 
@@ -117,3 +117,30 @@ def test_same_song_other_copy_is_detected(tmp_path: Path) -> None:
     store.flush()
     reloaded = HistoryStore(tmp_path / "hist.parquet", tmp_path / "snap.json")
     assert reloaded.has_all_keys("p1")
+
+
+def test_feed_shows_what_a_match_relied_on(tmp_path: Path) -> None:
+    """ISRC and search matches are told apart, also when they come from the cache."""
+    track = BeatportTrack(
+        name="Lights",
+        mix="Original Mix",
+        artists=["X"],
+        remixers=[],
+        release="Lights",
+        label="L",
+        duration="",
+        duration_ms=1,
+    )
+    results = [
+        MatchResult(track, "a", 0.95, "isrc", "X - Lights"),
+        MatchResult(track, "b", 0.9, "cache", "X - Lights", cached_method="search"),
+        MatchResult(track, "c", 0.75, "search", "X - Lights"),
+    ]
+    feed = tmp_path / "feed.log"
+    report = RunReport.start(feed, ["genres"], dry_run=False, retention_days=14)
+    report.record_added("PL", [Added.from_match(r) for r in results])
+    text = feed.read_text()
+    assert "[isrc]" in text
+    assert "[search 0.90]" in text
+    assert "[search 0.75 ?]" in text
+    assert "http" not in text

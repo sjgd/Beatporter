@@ -80,7 +80,8 @@ _OTHER_WORDS = {
     "karaoke",
     "perc",
 }
-# Words that do not make a version different from the original recording
+# Another cut or master of the same recording: the length or sound may differ, but it
+# is an acceptable match, unlike a named mix ("Warehouse Mix")
 _SAME_RECORDING_WORDS = {
     "radio",
     "cut",

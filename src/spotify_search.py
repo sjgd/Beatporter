@@ -153,6 +153,6 @@ def add_new_tracks_to_playlist_genre(
 
     room = daily_n_track - n_daily
     if room <= 0:
-        logger.info(f'[+] Daily playlist "{daily["name"]}" is full ({n_daily} tracks)')
+        logger.info(f'[+] Daily playlist is full "{daily["name"]}": {n_daily}')
         return
     _add(daily, _daily_candidates(found, known, persistent, room), known=known)

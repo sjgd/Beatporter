@@ -307,7 +307,7 @@ def sync_playlist_history(playlist: dict[str, Any], force: bool = False) -> None
         )
     n_new = store.n_pending - n_before
     if n_new:
-        logger.info(f"History: {n_new} tracks of '{playlist['name']}' were missing")
+        logger.info(f'History: tracks missing for "{playlist["name"]}": {n_new}')
     store.set_snapshot(playlist["id"], current or _current_snapshot(playlist["id"]))
 
 
@@ -375,7 +375,7 @@ def add_new_tracks(
             index.setdefault(key, []).append(artists)
     if n_same_song:
         logger.info(
-            f"Skipped {n_same_song} tracks already in the playlist as another copy"
+            f'Skipped, another copy already in "{playlist["name"]}": {n_same_song}'
         )
     if not new:
         logger.info(f'[+] No new tracks to add to the playlist: "{playlist["name"]}"')
@@ -383,7 +383,7 @@ def add_new_tracks(
 
     prefix = "[dry run] Would add" if SpotifyClient.dry_run else "[+] Adding"
     logger.warning(
-        f'{prefix} {len(new)} new tracks to the playlist: "{playlist["name"]}"'
+        f'{prefix} new tracks to the playlist "{playlist["name"]}": {len(new)}'
     )
     add_tracks_to_playlist(playlist["id"], [track_id for track_id, _ in new])
     for track_id, label in new:
@@ -469,7 +469,7 @@ def remove_playlist_duplicates(
         return
 
     logger.warning(
-        f"Found {len(duplicated_df)} duplicates in playlist '{prefixed_playlist_name}'."
+        f'Duplicates in playlist "{prefixed_playlist_name}": {len(duplicated_df)}'
     )
     if SpotifyClient.dry_run:
         return

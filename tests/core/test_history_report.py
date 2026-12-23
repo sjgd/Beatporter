@@ -160,3 +160,14 @@ def test_feed_shows_what_a_match_relied_on(tmp_path: Path) -> None:
     assert "[search 0.90]" in text
     assert "[search 0.75 ?]" in text
     assert "http" not in text
+
+
+def test_added_count_is_logged_after_the_playlist(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The count comes last, so it lines up right after the playlist name."""
+    monkeypatch.setattr(HistoryStore, "_instance", _store(tmp_path))
+    monkeypatch.setattr(spotify_utils.SpotifyClient, "dry_run", True)
+    monkeypatch.setattr(spotify_utils, "add_tracks_to_playlist", lambda *_: None)
+    spotify_utils.add_new_tracks({"id": "p1", "name": "P1"}, [("t2", "B - C", None)])
+    assert 'new tracks to the playlist "P1": 1' in caplog.text

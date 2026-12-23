@@ -226,6 +226,7 @@ def artist_score(bp_artists: list[str], sp_artists: list[str]) -> float:
 
 # Shortest acceptable Spotify version, as a share of the Beatport length
 MIN_LENGTH_RATIO = 0.65
+TOO_SHORT = "too short"
 _OTHER_VERSION = 0.5  # another named version: never enough alone
 
 
@@ -388,35 +389,50 @@ def _clock(ms: int) -> str:
     return f"{ms // 60000}:{ms // 1000 % 60:02d}"
 
 
-def _refusal(track: BeatportTrack, cand: Candidate) -> str:
-    """Say why a candidate was refused, e.g. "too short 54%, 5:17 -> 2:50"."""
+@dataclass(frozen=True)
+class Refused:
+    """The nearest candidate of a miss, and why it was refused."""
+
+    label: str
+    reasons: tuple[str, ...]  # the first one is the main reason
+    beatport_ms: int = 0
+    spotify_ms: int = 0
+
+    @property
+    def length_pct(self) -> int:
+        """Spotify length as a percentage of the Beatport length, rounded down."""
+        return 100 * self.spotify_ms // self.beatport_ms if self.beatport_ms else 0
+
+    def __str__(self) -> str:
+        """Format as "Matt - Work It [too short 53%, 5:17 -> 2:50]"."""
+        parts = [f"{r} {self.length_pct}%" if r == TOO_SHORT else r for r in self.reasons]
+        if self.beatport_ms and self.spotify_ms:
+            parts.append(f"{_clock(self.beatport_ms)} -> {_clock(self.spotify_ms)}")
+        return f"{self.label} [{', '.join(parts)}]"
+
+
+def _refused(track: BeatportTrack, cand: Candidate) -> Refused:
+    """Explain a refusal; "too short" only leads when nothing else is wrong."""
     bp_ms, sp_ms = track.duration_ms, cand.item.get("duration_ms", 0)
     album = (cand.item.get("album") or {}).get("name", "")
-    reasons = []
-    if cand.artist < MIN_ARTIST:
-        reasons.append("other artist")
-    if cand.title < MIN_TITLE:
-        reasons.append("other title")
-    if cand.mix <= _OTHER_VERSION:
-        reasons.append("other version")
-    if _DJ_MIX_RE.search(f"{cand.item.get('name', '')} | {album}"):
-        reasons.append("DJ mix")
-    if bp_ms and sp_ms and sp_ms < MIN_LENGTH_RATIO * bp_ms:
-        reasons.append(f"too short {int(100 * sp_ms / bp_ms)}%")
-    if not reasons:
-        reasons.append(f"score {cand.score:.2f}")
-    if bp_ms and sp_ms:
-        reasons.append(f"{_clock(bp_ms)} -> {_clock(sp_ms)}")
-    return ", ".join(reasons)
+    checks = {
+        "other artist": cand.artist < MIN_ARTIST,
+        "other title": cand.title < MIN_TITLE,
+        "other version": cand.mix <= _OTHER_VERSION,
+        "DJ mix": bool(_DJ_MIX_RE.search(f"{cand.item.get('name', '')} | {album}")),
+        TOO_SHORT: bool(bp_ms and sp_ms and sp_ms < MIN_LENGTH_RATIO * bp_ms),
+    }
+    reasons = tuple(reason for reason, applies in checks.items() if applies)
+    return Refused(cand.label, reasons or ("low score",), bp_ms, sp_ms)
 
 
-def _closest(track: BeatportTrack, candidates: Iterable[Candidate]) -> str:
-    """Describe the nearest refused candidate, or "" if none is the same song."""
+def _closest(track: BeatportTrack, candidates: Iterable[Candidate]) -> Refused | None:
+    """Return the nearest refused candidate, or None if none is the same song."""
     near = [c for c in candidates if c.artist >= 0.5 and c.title >= 0.6]
     if not near:
-        return ""
+        return None
     best = max(near, key=lambda c: (round(c.artist * c.title, 2), c.score))
-    return f"{best.label} [{_refusal(track, best)}]"
+    return _refused(track, best)
 
 
 @dataclass
@@ -430,7 +446,7 @@ class MatchResult:
     spotify_label: str = ""
     queries: int = 0
     alternatives: list[str] = field(default_factory=list)
-    closest: str = ""  # for a miss: the nearest candidate and why it was refused
+    closest: Refused | None = None  # only for a miss
     cached_method: str = ""  # how a cached match was first found
     spotify_ms: int = 0
 

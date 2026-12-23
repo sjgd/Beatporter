@@ -320,7 +320,7 @@ def test_miss_reports_the_closest_match_and_why() -> None:
     unrelated = sp("c", "Freaked Out", ["Someone"], ms=317000)
     miss = Matcher(lambda _query: [unrelated, remix, short]).match(track)
     assert miss.spotify_id is None
-    assert miss.closest == "Matt - Work It [too short 53%, 5:17 -> 2:50]"
+    assert str(miss.closest) == "Matt - Work It [too short 53%, 5:17 -> 2:50]"
     miss = Matcher(lambda _query: [unrelated, remix]).match(track)
-    assert miss.closest == "Matt - Work It - Bob Remix [other version, 5:17 -> 5:17]"
-    assert Matcher(lambda _query: [unrelated]).match(track).closest == ""
+    assert str(miss.closest) == "Matt - Work It - Bob Remix [other version, 5:17 -> 5:17]"
+    assert Matcher(lambda _query: [unrelated]).match(track).closest is None

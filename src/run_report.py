@@ -6,15 +6,17 @@ the retention window are dropped from the top at the start of each run.
 
 from __future__ import annotations
 
+import math
 import re
 import threading
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
+from statistics import median
 from typing import ClassVar
 
-from src.matching import MatchResult, track_label
+from src.matching import MIN_LENGTH_RATIO, TOO_SHORT, MatchResult, track_label
 
 RUN_HEADER = "===== RUN "
 _HEADER_RE = re.compile(r"^===== RUN (\d{4}-\d{2}-\d{2} \d{2}:\d{2})")
@@ -70,6 +72,8 @@ class RunReport:
     started: datetime = field(default_factory=datetime.now)
     added: Counter[str] = field(default_factory=Counter[str])
     missed: dict[str, list[str]] = field(default_factory=lambda: defaultdict(list))
+    miss_reasons: Counter[str] = field(default_factory=Counter[str])
+    short_pcts: list[int] = field(default_factory=list)
     low_confidence: list[str] = field(default_factory=list)
     failures: list[str] = field(default_factory=list)
     timings: dict[str, float] = field(default_factory=dict)
@@ -122,6 +126,10 @@ class RunReport:
             # Cached misses repeat every day: count them, list only new ones
             closest = f" | closest: {result.closest}" if result.closest else ""
             self.missed[playlist].append(track_label(result.track) + closest)
+            reason = result.closest.reasons[0] if result.closest else "nothing close"
+            self.miss_reasons[reason] += 1
+            if result.closest and reason == TOO_SHORT:
+                self.short_pcts.append(result.closest.length_pct)
         elif result.low_confidence and result.method != "cache":
             self.low_confidence.append(
                 f"[{playlist}] {track_label(result.track)} -> {result.spotify_label} "
@@ -155,6 +163,27 @@ class RunReport:
         self.failures.append(msg)
         self._line(f"FAILED {msg}")
 
+    def _miss_stats(self) -> list[str]:
+        """Count the misses per main reason, with how short the short ones are."""
+        total = self.miss_reasons.total()
+        lines = [
+            f"  {reason:<14}{n:>4} ({n / total:.0%})"
+            for reason, n in self.miss_reasons.most_common()
+        ]
+        if self.short_pcts:
+            pcts = sorted(self.short_pcts)
+            p90 = pcts[math.ceil(0.9 * len(pcts)) - 1]
+            limit = round(100 * MIN_LENGTH_RATIO)
+            passing = ", ".join(
+                f"{sum(p >= lower for p in pcts)} at {lower}%"
+                for lower in (limit - 5, limit - 10, limit - 15)
+            )
+            lines.append(
+                f"  Too short: median {median(pcts):.0f}%, p90 {p90}% of the Beatport "
+                f"length (limit {limit}%). Would pass: {passing}"
+            )
+        return lines
+
     def finish(self) -> str:
         """Write the run summary to the feed and return it."""
         elapsed = datetime.now() - self.started
@@ -176,7 +205,8 @@ class RunReport:
             lines.append("Low confidence (check these):")
             lines.extend(f"  ? {x}" for x in self.low_confidence)
         if n_missed:
-            lines.append("Not found on Spotify:")
+            lines.append(f"Not found on Spotify: {n_missed}")
+            lines.extend(self._miss_stats())
             for playlist, tracks in self.missed.items():
                 lines.append(f"  [{playlist}] {len(tracks)}")
                 lines.extend(f"    - {t}" for t in tracks)

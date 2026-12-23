@@ -9,7 +9,7 @@ import pytest
 from src import spotify_utils
 from src.config import playlist_prefix
 from src.history import HIST_COLUMNS, HistoryStore
-from src.matching import MatchResult
+from src.matching import TOO_SHORT, MatchResult, Refused
 from src.models import BeatportTrack
 from src.run_report import Added, RunReport, trim_feed
 
@@ -74,7 +74,7 @@ def test_report_feed_lines(tmp_path: Path) -> None:
         duration="",
         duration_ms=0,
     )
-    closest = "Kormak - Mumble [too short 53%, 6:37 -> 3:34]"
+    closest = Refused("Kormak - Mumble", (TOO_SHORT,), 397500, 214000)
     report.record_match("PL", MatchResult(track, None, method="none", closest=closest))
     report.record_added("PL", [Added("Kormak - Mumble", "Kormak - Mumble", "id1")])
     summary = report.finish()
@@ -171,3 +171,31 @@ def test_added_count_is_logged_after_the_playlist(
     monkeypatch.setattr(spotify_utils, "add_tracks_to_playlist", lambda *_: None)
     spotify_utils.add_new_tracks({"id": "p1", "name": "P1"}, [("t2", "B - C", None)])
     assert 'new tracks to the playlist "P1": 1' in caplog.text
+
+
+def test_miss_stats_per_reason() -> None:
+    """Misses are counted per main reason, with how short the short ones are."""
+    track = BeatportTrack(
+        name="N",
+        mix="",
+        artists=["A"],
+        remixers=[],
+        release="",
+        label="",
+        duration="",
+        duration_ms=100_000,
+    )
+    report = RunReport(None)
+    for pct in (40, 50, 54, 58, 62):
+        closest = Refused("A - N", (TOO_SHORT,), 100_000, pct * 1000)
+        report.record_match("PL", MatchResult(track, None, closest=closest))
+    version = Refused("A - N", ("other version", TOO_SHORT), 100_000, 30_000)
+    report.record_match("PL", MatchResult(track, None, closest=version))
+    report.record_match("PL", MatchResult(track, None))
+    lines = report.finish().splitlines()
+    assert "Not found on Spotify: 7" in lines
+    assert "  too short        5 (71%)" in lines
+    assert "  nothing close    1 (14%)" in lines
+    short = next(line for line in lines if line.startswith("  Too short:"))
+    assert "median 54%, p90 62%" in short
+    assert short.endswith("Would pass: 1 at 60%, 2 at 55%, 4 at 50%")

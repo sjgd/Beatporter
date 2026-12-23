@@ -310,3 +310,17 @@ def test_recent_misses_are_retried_every_run() -> None:
         assert Matcher(lambda _query: [], cache).match(track).spotify_id is None
         later = Matcher(lambda _query: [sp("a", "Lights", ["Somebody"])], cache)
         assert later.match(track).method == expected
+
+
+def test_miss_reports_the_closest_match_and_why() -> None:
+    """A miss names the nearest result and why it was refused, if there is one."""
+    track = bp("Work It", "Extended Mix", ["Matt"], ms=317000)
+    remix = sp("b", "Work It - Bob Remix", ["Matt"], ms=317000)
+    short = sp("a", "Work It", ["Matt"], ms=170000)
+    unrelated = sp("c", "Freaked Out", ["Someone"], ms=317000)
+    miss = Matcher(lambda _query: [unrelated, remix, short]).match(track)
+    assert miss.spotify_id is None
+    assert miss.closest == "Matt - Work It [too short 53%, 5:17 -> 2:50]"
+    miss = Matcher(lambda _query: [unrelated, remix]).match(track)
+    assert miss.closest == "Matt - Work It - Bob Remix [other version, 5:17 -> 5:17]"
+    assert Matcher(lambda _query: [unrelated]).match(track).closest == ""

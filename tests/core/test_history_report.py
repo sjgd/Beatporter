@@ -74,13 +74,14 @@ def test_report_feed_lines(tmp_path: Path) -> None:
         duration="",
         duration_ms=0,
     )
-    report.record_match("PL", MatchResult(track, None, method="none"))
+    closest = "Kormak - Mumble [too short 53%, 6:37 -> 3:34]"
+    report.record_match("PL", MatchResult(track, None, method="none", closest=closest))
     report.record_added("PL", [Added("Kormak - Mumble", "Kormak - Mumble", "id1")])
     summary = report.finish()
     text = feed.read_text()
     assert "[PL] added 1" in text
     assert "+ Kormak - Mumble\n" in text
-    assert "Kormak - Mumble (Extended Mix)" in summary
+    assert f"    - Kormak - Mumble (Extended Mix) | closest: {closest}" in summary
 
 
 def test_new_playlist_is_in_the_feed(

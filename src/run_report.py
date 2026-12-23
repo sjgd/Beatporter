@@ -120,7 +120,8 @@ class RunReport:
         self.methods[result.method + ("" if found else " miss")] += 1
         if not found and result.method == "none":
             # Cached misses repeat every day: count them, list only new ones
-            self.missed[playlist].append(track_label(result.track))
+            closest = f" | closest: {result.closest}" if result.closest else ""
+            self.missed[playlist].append(track_label(result.track) + closest)
         elif result.low_confidence and result.method != "cache":
             self.low_confidence.append(
                 f"[{playlist}] {track_label(result.track)} -> {result.spotify_label} "

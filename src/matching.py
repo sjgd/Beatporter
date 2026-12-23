@@ -6,7 +6,7 @@ import logging
 import re
 import threading
 import unicodedata
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from difflib import SequenceMatcher
@@ -388,6 +388,37 @@ def _clock(ms: int) -> str:
     return f"{ms // 60000}:{ms // 1000 % 60:02d}"
 
 
+def _refusal(track: BeatportTrack, cand: Candidate) -> str:
+    """Say why a candidate was refused, e.g. "too short 54%, 5:17 -> 2:50"."""
+    bp_ms, sp_ms = track.duration_ms, cand.item.get("duration_ms", 0)
+    album = (cand.item.get("album") or {}).get("name", "")
+    reasons = []
+    if cand.artist < MIN_ARTIST:
+        reasons.append("other artist")
+    if cand.title < MIN_TITLE:
+        reasons.append("other title")
+    if cand.mix <= _OTHER_VERSION:
+        reasons.append("other version")
+    if _DJ_MIX_RE.search(f"{cand.item.get('name', '')} | {album}"):
+        reasons.append("DJ mix")
+    if bp_ms and sp_ms and sp_ms < MIN_LENGTH_RATIO * bp_ms:
+        reasons.append(f"too short {int(100 * sp_ms / bp_ms)}%")
+    if not reasons:
+        reasons.append(f"score {cand.score:.2f}")
+    if bp_ms and sp_ms:
+        reasons.append(f"{_clock(bp_ms)} -> {_clock(sp_ms)}")
+    return ", ".join(reasons)
+
+
+def _closest(track: BeatportTrack, candidates: Iterable[Candidate]) -> str:
+    """Describe the nearest refused candidate, or "" if none is the same song."""
+    near = [c for c in candidates if c.artist >= 0.5 and c.title >= 0.6]
+    if not near:
+        return ""
+    best = max(near, key=lambda c: (round(c.artist * c.title, 2), c.score))
+    return f"{best.label} [{_refusal(track, best)}]"
+
+
 @dataclass
 class MatchResult:
     """Outcome of matching one Beatport track."""
@@ -399,6 +430,7 @@ class MatchResult:
     spotify_label: str = ""
     queries: int = 0
     alternatives: list[str] = field(default_factory=list)
+    closest: str = ""  # for a miss: the nearest candidate and why it was refused
     cached_method: str = ""  # how a cached match was first found
     spotify_ms: int = 0
 
@@ -587,6 +619,7 @@ class Matcher:
             "none",
             queries=self.n_searches - n_before,
             alternatives=alternatives,
+            closest=_closest(track, ranked),
         )
 
     def _result(
